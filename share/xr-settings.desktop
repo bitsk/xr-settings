@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Spatial Settings
+Name[zh_CN]=空间设置
+Exec=xr-settings
+Icon=preferences-system
+Categories=Settings;
+Terminal=false

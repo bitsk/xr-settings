@@ -1,0 +1,13 @@
+Source: xr-settings
+Section: x11
+Priority: optional
+Maintainer: openKylin XR SIG <xr@lists.openkylin.top>
+Build-Depends: debhelper-compat (= 13), cargo, rustc (>= 1.85), librust-xr-spatial-kit-dev (>= 0.2.6), librust-xr-component-ipc-dev, librust-xr-protocols-dev
+Standards-Version: 4.7.0
+Rules-Requires-Root: no
+
+Package: xr-settings
+Architecture: any
+Depends: ${misc:Depends}, ${shlibs:Depends}, xr-lumen-session
+Description: On-demand declarative spatial settings applet
+ Edits available session settings through the XR desktop and settings broker.
