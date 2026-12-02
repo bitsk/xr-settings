@@ -7,7 +7,7 @@ use std::{
     path::{Path, PathBuf},
 };
 use xr_component_ipc::{Client, SeqPacket};
-use xr_spatial_kit::{Action, InteractionState, Phase, PointerEvent, Scene, Widget};
+use xr_spatial_kit::{Action, InteractionState, Kind, Phase, PointerEvent, Scene, Widget};
 
 const TABS: [&str; 4] = ["天象", "伴生体", "设备", "隐私"];
 const PRESETS: [(&str, &str); 5] = [
@@ -88,6 +88,9 @@ fn rows(state: &Value, tab: usize) -> Vec<(String, String)> {
             }
         }
         2 => {
+            if let Some(volume) = state["levels"]["volume"].as_u64() {
+                row(format!("扬声器音量 · {volume}%"), "volume".into());
+            }
             for (id, name) in CONTROLS {
                 if let Some(value) = state["controls"][id].as_bool() {
                     row(
@@ -185,6 +188,11 @@ fn scene(state: &Value, tab: usize, page: usize, message: &str) -> Scene {
     for (index, (label, action)) in items.iter().skip(page * 5).take(5).enumerate() {
         let rect = [20., 126. + index as f32 * 55., 520., 48.];
         let id = format!("item-{index}");
+        if action == "volume" {
+            scene.push(Widget::text("volume-label", [rect[0], rect[1], 200., rect[3]], label, "text.primary").parent(PANEL));
+            scene.push(Widget::slider(&id, [228., rect[1], 304., rect[3]], state["levels"]["volume"].as_f64().unwrap_or(0.) as f32, 0., 100., action, "slider.primary").parent(PANEL));
+            continue;
+        }
         scene.push(
             if action.is_empty() {
                 Widget::text(&id, rect, label, "text.secondary")
@@ -330,6 +338,7 @@ fn main() -> Result<()> {
                 };
                 let phase = match data["phase"].as_str() {
                     Some("press") => Phase::Press,
+                    Some("drag") => Phase::Drag,
                     Some("release") => Phase::Release,
                     _ => continue,
                 };
@@ -344,10 +353,22 @@ fn main() -> Result<()> {
                         data["local_y"].as_f64().context("missing y")? as f32,
                     ],
                 };
-                let Some(Action::Activated(action)) =
-                    states.entry(id.into()).or_default().apply(widget, &event)
-                else {
-                    continue;
+                let interaction = states.entry(id.into()).or_default();
+                let release_slider = widget.kind == Kind::Slider && phase == Phase::Release
+                    && interaction.pressed && interaction.interaction_id.as_deref() == Some(&event.interaction_id);
+                let action = match interaction.apply(widget, &event) {
+                    _ if release_slider => {
+                        message = if request(&broker, "volume", json!(widget.value.round() as u32)).is_ok() {
+                            ""
+                        } else {
+                            "音量设置未获接受"
+                        };
+                        state = request(&broker, "state", Value::Null)?;
+                        dirty = true;
+                        continue;
+                    }
+                    Some(Action::Activated(action)) => action,
+                    _ => continue,
                 };
                 message = "";
                 match action.as_str() {

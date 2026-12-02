@@ -1,3 +1,9 @@
+xr-settings (1.0.2) unstable; urgency=medium
+
+  * Adjust speaker volume directly from spatial device settings.
+
+ -- bits <bigbits@hackx.cc>  Thu, 03 Dec 2026 00:39:36 +0800
+
 xr-settings (1.0.1) unstable; urgency=medium
 
   * Shift the default settings panel to the right of the reading workspace.
