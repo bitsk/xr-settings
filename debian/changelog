@@ -1,3 +1,9 @@
+xr-settings (1.0.1) unstable; urgency=medium
+
+  * Shift the default settings panel to the right of the reading workspace.
+
+ -- bits <bigbits@hackx.cc>  Wed, 02 Dec 2026 23:05:56 +0800
+
 xr-settings (1.0.0) unstable; urgency=medium
 
   * Provide the on-demand spatial settings applet.

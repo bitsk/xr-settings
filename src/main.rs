@@ -148,7 +148,7 @@ fn scene(state: &Value, tab: usize, page: usize, message: &str) -> Scene {
         PANEL,
         [560., height],
         size,
-        -12.,
+        -19.,
         9.,
         1.2,
     ));
