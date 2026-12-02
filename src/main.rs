@@ -138,16 +138,21 @@ fn on(value: bool) -> &'static str {
 }
 
 fn scene(state: &Value, tab: usize, page: usize, message: &str) -> Scene {
-    let mut scene = Scene::new([560., 500.], [0.7, 0.625], [0., 1.55, -1.2], "world_locked");
+    let items = rows(state, tab);
+    let row_count = items.len().saturating_sub(page * 5).min(5);
+    let footer = 126. + row_count as f32 * 55.;
+    let height = footer + if page > 0 || items.len() > (page + 1) * 5 || !message.is_empty() { 58. } else { 6. };
+    let size = [0.7, height * 0.7 / 560.];
+    let mut scene = Scene::new([560., height], size, [0., 1.55, -1.2], "world_locked");
     scene.push(Widget::horizon_panel(
         PANEL,
-        [560., 500.],
-        [0.7, 0.625],
+        [560., height],
+        size,
         -12.,
         9.,
         1.2,
     ));
-    scene.push(Widget::card("background", [0., 0., 560., 500.], "panel.background").parent(PANEL));
+    scene.push(Widget::card("background", [0., 0., 560., height], "panel.background").parent(PANEL));
     scene.push(
         Widget::text("title", [20., 10., 430., 44.], "空间设置", "text.primary").parent(PANEL),
     );
@@ -177,7 +182,6 @@ fn scene(state: &Value, tab: usize, page: usize, message: &str) -> Scene {
             .parent(PANEL),
         );
     }
-    let items = rows(state, tab);
     for (index, (label, action)) in items.iter().skip(page * 5).take(5).enumerate() {
         let rect = [20., 126. + index as f32 * 55., 520., 48.];
         let id = format!("item-{index}");
@@ -185,16 +189,21 @@ fn scene(state: &Value, tab: usize, page: usize, message: &str) -> Scene {
             if action.is_empty() {
                 Widget::text(&id, rect, label, "text.secondary")
             } else {
-                Widget::button(&id, rect, label, action, "button.secondary")
+                Widget::button(&id, rect, label, action, if label.ends_with("  •") { "button.primary" } else { "button.secondary" })
             }
             .parent(PANEL),
         );
+        if let Some(preset) = action.strip_prefix("preset:") {
+            scene.push(Widget::icon(&format!("cover-{index}"),
+                [450., rect[1] + 5., 68., 38.], &format!("aether.{preset}"), "agent.cover").parent(PANEL));
+        }
+
     }
     if page > 0 {
         scene.push(
             Widget::button(
                 "back",
-                [20., 413., 100., 48.],
+                [20., footer, 100., 48.],
                 "上一页",
                 "back",
                 "button.secondary",
@@ -206,7 +215,7 @@ fn scene(state: &Value, tab: usize, page: usize, message: &str) -> Scene {
         scene.push(
             Widget::button(
                 "next",
-                [440., 413., 100., 48.],
+                [440., footer, 100., 48.],
                 "下一页",
                 "next",
                 "button.secondary",
@@ -214,15 +223,17 @@ fn scene(state: &Value, tab: usize, page: usize, message: &str) -> Scene {
             .parent(PANEL),
         );
     }
+    if !message.is_empty() {
     scene.push(
         Widget::text(
             "message",
-            [140., 413., 280., 48.],
+            [140., footer, 280., 48.],
             message,
             "text.secondary",
         )
         .parent(PANEL),
     );
+    }
     scene
 }
 
