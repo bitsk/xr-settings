@@ -123,6 +123,7 @@ fn rows(state: &Value, tab: usize) -> Vec<(String, String)> {
                     Some("cancelled") => "已取消",
                     Some("delivered") => "已交付只读快照",
                     Some("disconnected") => "请求者已退出",
+                    Some("physical_controller_unavailable") => "未连接物理手柄",
                     _ => continue,
                 };
                 row(format!("#{}  {outcome}", entry[0]), String::new());
@@ -142,8 +143,8 @@ fn scene(state: &Value, tab: usize, page: usize, message: &str) -> Scene {
         PANEL,
         [560., 500.],
         [0.7, 0.625],
-        0.,
-        -4.,
+        -12.,
+        9.,
         1.2,
     ));
     scene.push(Widget::card("background", [0., 0., 560., 500.], "panel.background").parent(PANEL));
