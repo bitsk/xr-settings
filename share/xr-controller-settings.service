@@ -1,0 +1,7 @@
+[Unit]
+Description=Spatial controller settings
+PartOf=graphical-session.target
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/xr-settings --controllers

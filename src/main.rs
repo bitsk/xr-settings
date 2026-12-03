@@ -284,12 +284,22 @@ fn controller_page(s: &mut Scene, state: &Value, confirm: Option<&str>) {
             )
             .parent(&id),
         );
-        s.push(Widget::card(&format!("{id}-track"), [16., 88., 248., 8.], "dock.pill").parent(&id));
-        if let Some(v) = level.filter(|v| *v > 0) {
+        let filled = level.unwrap_or(0) as f32 * 248. / 100.;
+        if filled < 248. {
+            s.push(
+                Widget::card(
+                    &format!("{id}-track"),
+                    [16. + filled, 88., 248. - filled, 10.],
+                    "dock.pill-on",
+                )
+                .parent(&id),
+            );
+        }
+        if filled > 0. {
             s.push(
                 Widget::card(
                     &format!("{id}-fill"),
-                    [16., 88., 248. * v as f32 / 100., 8.],
+                    [16., 88., filled, 10.],
                     "button.primary",
                 )
                 .parent(&id),

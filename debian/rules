@@ -14,7 +14,8 @@ override_dh_auto_build:
 override_dh_auto_install:
 	install -Dm755 $(CARGO_TARGET_DIR)/$(if $(XR_CARGO_TARGET),$(XR_CARGO_TARGET)/)release/xr-settings debian/xr-settings/usr/bin/xr-settings
 	install -d debian/xr-settings/usr/share/applications
-	install -m644 share/*.desktop debian/xr-settings/usr/share/applications/
+	install -m644 share/xr-settings.desktop debian/xr-settings/usr/share/applications/
+	install -Dm644 share/xr-controller-settings.service debian/xr-settings/usr/lib/systemd/user/xr-controller-settings.service
 	install -d debian/xr-settings/usr/share/icons/hicolor/256x256/apps
 	install -m644 share/skins/*.png debian/xr-settings/usr/share/icons/hicolor/256x256/apps/
 override_dh_shlibdeps:

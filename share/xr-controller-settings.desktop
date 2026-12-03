@@ -1,9 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Controller Settings
-Name[zh_CN]=手柄与输入
-NoDisplay=true
-Exec=xr-settings --controllers
-Icon=preferences-system
-Categories=Settings;
-Terminal=false
