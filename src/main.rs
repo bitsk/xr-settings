@@ -10,7 +10,7 @@ use xr_component_ipc::{Client, SeqPacket};
 use xr_spatial_kit::{Action, InteractionState, Kind, Phase, PointerEvent, Scene, Widget};
 
 const TABS: [(&str, &str); 6] = [
-    ("天象与外观", "preferences-desktop-wallpaper"),
+    ("天象与外观", "xr-passthrough-symbolic"),
     ("手柄与输入", "xr-controllers-symbolic"),
     ("网络与蓝牙", "xr-bluetooth-symbolic"),
     ("声音与显示", "ukui-xr-audio"),
@@ -227,7 +227,7 @@ fn scene(state: &Value, tab: usize, page: usize, message: &str) -> Scene {
         PANEL,
         "close",
         [800., 16., 52., 52.],
-        "window-close-symbolic",
+        "ukui-xr-close",
         "close",
         true,
     );
