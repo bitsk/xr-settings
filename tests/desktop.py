@@ -89,24 +89,22 @@ def run(target, broker_binary):
             return any(c.get('endpoint') == 'xr-settings' and c.get('node_count', 0) > 0
                        for c in peers)
         until(has_panel)
-        tap(100,202)
+        tap(480,155)
         until(lambda: state()['active_theme'] == 'liuxia')
-        tap(490,437)
-        tap(110,150)
+        tap(360,462)
         until(lambda: 'aether.liuxia' in state()['saved'])
         assert query('preset','xingye')['ok']
         assert query('restore','aether.liuxia')['ok']
         assert state()['active_theme'] == 'liuxia'
-        tap(210,90)
-        tap(100,202)
+        tap(480,306)
         until(lambda: state()['skin'] == 'origami_sky_bird')
-        tap(100,370)
+        tap(792,393)
         until(lambda: not state()['fullscreen_convergence'])
-        tap(450,90)
-        tap(108,150)
+        tap(114,468)
+        tap(800, 207 if "power_saver" in state()["controls"] else 135)
         until(lambda: not state()['snapshot_access'])
         assert not query('shell', 'rejected')['ok']
-        tap(510,32)
+        tap(828,42)
         assert ui.wait(4) == 0
         until(lambda: json.loads(command('state'))['peers'] == baseline['peers'])
         final = json.loads(command('state'))

@@ -9,27 +9,26 @@ use std::{
 use xr_component_ipc::{Client, SeqPacket};
 use xr_spatial_kit::{Action, InteractionState, Kind, Phase, PointerEvent, Scene, Widget};
 
-const TABS: [&str; 4] = ["天象", "伴生体", "设备", "隐私"];
+const TABS: [(&str, &str); 6] = [
+    ("天象与外观", "preferences-desktop-wallpaper"),
+    ("手柄与输入", "xr-controllers-symbolic"),
+    ("网络与蓝牙", "xr-bluetooth-symbolic"),
+    ("声音与显示", "ukui-xr-audio"),
+    ("灵犀跨端", "video-display"),
+    ("隐私与系统", "security-high"),
+];
 const PRESETS: [(&str, &str); 5] = [
     ("qingkong", "晴空"),
     ("liuxia", "流霞"),
     ("xingye", "星野"),
     ("lingtou", "灵透"),
-    ("jingtou", "镜透"),
+    ("jingtou", "晶透"),
 ];
 const SKINS: [(&str, &str); 4] = [
     ("optical_crystal_core", "澄光晶核"),
     ("origami_sky_bird", "折纸晶鸟"),
     ("porcelain_spirit", "瓷釉小宠"),
     ("light_only", "纯光影"),
-];
-const CONTROLS: [(&str, &str); 6] = [
-    ("wifi", "无线网络"),
-    ("bluetooth", "蓝牙"),
-    ("mute", "音频静音"),
-    ("power_saver", "节能模式"),
-    ("passthrough", "实景透视"),
-    ("double_tap", "双敲透视"),
 ];
 const PANEL: &str = "settings-panel";
 
@@ -44,203 +43,360 @@ fn request(socket: &Path, action: &str, value: Value) -> Result<Value> {
     Ok(packet.message["result"].clone())
 }
 
-fn rows(state: &Value, tab: usize) -> Vec<(String, String)> {
-    let mut items = Vec::new();
-    let mut row = |title: String, action: String| items.push((title, action));
-    let current = |key: &str, value: &str| if state[key] == value { "  •" } else { "" };
-    match tab {
-        0 => {
-            for (id, name) in PRESETS {
-                if state["presets"]
-                    .as_array()
-                    .is_some_and(|a| a.iter().any(|v| v == id))
-                {
-                    row(
-                        format!("{name}{}", current("active_theme", id)),
-                        format!("preset:{id}"),
-                    );
-                }
-            }
-            if !state["active_theme"].is_null() {
-                row("保存当前天象".into(), "save".into());
-            }
-            for id in state["saved"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(Value::as_str)
-            {
-                row(format!("已保存 · {id}"), format!("restore:{id}"));
-            }
-        }
-        1 => {
-            for (id, name) in SKINS {
-                row(
-                    format!("{name}{}", current("skin", id)),
-                    format!("skin:{id}"),
-                );
-            }
-            if let Some(value) = state["fullscreen_convergence"].as_bool() {
-                row(
-                    format!("全屏观影收敛 · {}", on(value)),
-                    format!("convergence:{}", !value),
-                );
-            }
-        }
-        2 => {
-            if let Some(volume) = state["levels"]["volume"].as_u64() {
-                row(format!("扬声器音量 · {volume}%"), "volume".into());
-            }
-            for (id, name) in CONTROLS {
-                if let Some(value) = state["controls"][id].as_bool() {
-                    row(
-                        format!("{name} · {}", on(value)),
-                        format!("{id}:{}", !value),
-                    );
-                }
-            }
-            if let Some(fov) = state["horizontal_fov_deg"].as_f64() {
-                row(format!("光学水平视场 · {fov:.1}°"), String::new());
-            }
-            if items.is_empty() {
-                items.push(("当前会话未提供设备控制".into(), String::new()));
-            }
-        }
-        _ => {
-            if let Some(value) = state["snapshot_access"].as_bool() {
-                row(
-                    format!("受保护窗口快照 · {}", on(value)),
-                    format!("snapshot_access:{}", !value),
-                );
-            }
-            row("每次快照均需手柄确认".into(), String::new());
-            for entry in state["snapshot_events"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .rev()
-            {
-                let outcome = match entry[1].as_str() {
-                    Some("approved") => "用户已批准",
-                    Some("requested") => "等待确认",
-                    Some("cancelled") => "已取消",
-                    Some("delivered") => "已交付只读快照",
-                    Some("disconnected") => "请求者已退出",
-                    Some("physical_controller_unavailable") => "未连接物理手柄",
-                    _ => continue,
-                };
-                row(format!("#{}  {outcome}", entry[0]), String::new());
-            }
-        }
-    }
-    items
+fn label(scene: &mut Scene, id: &str, rect: [f32; 4], text: &str, style: &str) {
+    scene.push(Widget::text(id, rect, text, style).parent(PANEL));
 }
 
-fn on(value: bool) -> &'static str {
-    if value { "开" } else { "关" }
-}
-
-fn scene(state: &Value, tab: usize, page: usize, message: &str) -> Scene {
-    let items = rows(state, tab);
-    let row_count = items.len().saturating_sub(page * 5).min(5);
-    let footer = 126. + row_count as f32 * 55.;
-    let height = footer + if page > 0 || items.len() > (page + 1) * 5 || !message.is_empty() { 58. } else { 6. };
-    let size = [0.7, height * 0.7 / 560.];
-    let mut scene = Scene::new([560., height], size, [0., 1.55, -1.2], "world_locked");
-    scene.push(Widget::horizon_panel(
-        PANEL,
-        [560., height],
-        size,
-        -19.,
-        9.,
-        1.2,
-    ));
-    scene.push(Widget::card("background", [0., 0., 560., height], "panel.background").parent(PANEL));
+fn toggle(scene: &mut Scene, y: f32, name: &str, action: &str, value: &Value) -> bool {
+    let Some(on) = value.as_bool() else {
+        return false;
+    };
+    let id = format!("setting-{action}");
+    scene.push(Widget::card(&id, [274., y, 578., 56.], "tile.surface").parent(PANEL));
     scene.push(
-        Widget::text("title", [20., 10., 430., 44.], "空间设置", "text.primary").parent(PANEL),
-    );
-    scene.push(
-        Widget::button(
-            "close",
-            [464., 8., 76., 48.],
-            "关闭",
-            "close",
-            "button.secondary",
+        Widget::text(
+            &format!("{id}-label"),
+            [16., 0., 420., 56.],
+            name,
+            "text.primary",
         )
-        .parent(PANEL),
+        .parent(&id),
     );
-    for (index, label) in TABS.iter().enumerate() {
+    xr_spatial_kit::controls::pill(
+        scene,
+        &id,
+        &format!("{id}-switch"),
+        [474., 2., 100., 52.],
+        if on { "已开启" } else { "已关闭" },
+        &format!("{action}:{}", !on),
+        on,
+    );
+    true
+}
+
+fn appearance(scene: &mut Scene, state: &Value, page: usize) -> bool {
+    use xr_spatial_kit::controls::{cover, pill};
+    let presets: Vec<_> = PRESETS
+        .iter()
+        .filter(|(id, _)| {
+            state["presets"]
+                .as_array()
+                .is_some_and(|a| a.iter().any(|v| v == id))
+        })
+        .collect();
+    let saved: Vec<_> = state["saved"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
+    let active = state["active_theme"]
+        .as_str()
+        .unwrap_or("")
+        .trim_start_matches("aether.");
+    label(
+        scene,
+        "themes-title",
+        [274., 76., 570., 32.],
+        "天象",
+        "text.primary",
+    );
+    for (i, (id, title)) in presets.iter().skip(page * 4).take(4).enumerate() {
+        cover(
+            scene,
+            PANEL,
+            [274. + i as f32 * 148., 116., 134., 88.],
+            id,
+            title,
+            active == *id,
+            true,
+        );
+    }
+    label(
+        scene,
+        "skins-title",
+        [274., 220., 570., 32.],
+        "空间伴生体",
+        "text.primary",
+    );
+    for (i, (skin, title)) in SKINS.iter().enumerate() {
+        let id = format!("skin-{i}");
+        let selected = state["skin"] == *skin;
         scene.push(
             Widget::button(
-                &format!("tab-{index}"),
-                [20. + index as f32 * 132., 66., 124., 48.],
-                label,
-                &format!("tab:{index}"),
-                if index == tab {
-                    "button.primary"
+                &id,
+                [274. + i as f32 * 148., 262., 134., 88.],
+                "",
+                &format!("skin:{skin}"),
+                if selected {
+                    "cover.selected"
                 } else {
-                    "button.secondary"
+                    "cover.surface"
                 },
             )
             .parent(PANEL),
         );
-    }
-    for (index, (label, action)) in items.iter().skip(page * 5).take(5).enumerate() {
-        let rect = [20., 126. + index as f32 * 55., 520., 48.];
-        let id = format!("item-{index}");
-        if action == "volume" {
-            scene.push(Widget::text("volume-label", [rect[0], rect[1], 200., rect[3]], label, "text.primary").parent(PANEL));
-            scene.push(Widget::slider(&id, [228., rect[1], 304., rect[3]], state["levels"]["volume"].as_f64().unwrap_or(0.) as f32, 0., 100., action, "slider.primary").parent(PANEL));
-            continue;
+        scene.push(
+            Widget::icon(
+                &format!("{id}-art"),
+                [3., 3., 128., 58.],
+                &format!("xr-skin-{skin}"),
+                "tile.surface",
+            )
+            .parent(&id),
+        );
+        if selected {
+            scene.push(
+                Widget::icon(
+                    &format!("{id}-frame"),
+                    [0., 0., 134., 88.],
+                    "xr-cover-frame-symbolic",
+                    "cover.selected",
+                )
+                .parent(&id),
+            );
         }
         scene.push(
-            if action.is_empty() {
-                Widget::text(&id, rect, label, "text.secondary")
-            } else {
-                Widget::button(&id, rect, label, action, if label.ends_with("  •") { "button.primary" } else { "button.secondary" })
-            }
+            Widget::text(
+                &format!("{id}-name"),
+                [8., 61., 118., 24.],
+                title,
+                "label.center",
+            )
+            .parent(&id),
+        );
+    }
+    toggle(
+        scene,
+        368.,
+        "全屏观影时收起伴生体",
+        "convergence",
+        &state["fullscreen_convergence"],
+    );
+    if !active.is_empty() {
+        pill(
+            scene,
+            PANEL,
+            "save",
+            [274., 438., 168., 52.],
+            "保存当前天象",
+            "save",
+            false,
+        );
+    }
+    for (i, id) in saved.iter().skip(page * 2).take(2).enumerate() {
+        let title = PRESETS
+            .iter()
+            .find(|(key, _)| Some(*key) == id.strip_prefix("aether."))
+            .map_or(*id, |v| v.1);
+        pill(
+            scene,
+            PANEL,
+            &format!("restore-{i}"),
+            [454. + i as f32 * 200., 438., 188., 52.],
+            &format!("恢复 · {title}"),
+            &format!("restore:{id}"),
+            false,
+        );
+    }
+    presets.len() > (page + 1) * 4 || saved.len() > (page + 1) * 2
+}
+
+fn scene(state: &Value, tab: usize, page: usize, message: &str) -> Scene {
+    use xr_spatial_kit::controls::{DISTANCE_M, icon_button, volume_slider};
+    let size = [0.94, 0.62];
+    let mut scene = Scene::new([880., 580.], size, [0., 1.55, -DISTANCE_M], "world_locked");
+    scene.push(Widget::horizon_panel(
+        PANEL,
+        [880., 580.],
+        size,
+        -12.,
+        5.,
+        DISTANCE_M,
+    ));
+    scene.push(Widget::card("background", [0., 0., 880., 580.], "panel.glass").parent(PANEL));
+    label(
+        &mut scene,
+        "settings-title",
+        [28., 16., 224., 52.],
+        "空间设置",
+        "text.primary",
+    );
+    icon_button(
+        &mut scene,
+        PANEL,
+        "close",
+        [800., 16., 52., 52.],
+        "window-close-symbolic",
+        "close",
+        true,
+    );
+    for (i, (name, icon)) in TABS.iter().enumerate() {
+        scene.push(
+            Widget::button(
+                &format!("tab-{i}"),
+                [28., 88. + i as f32 * 70., 224., 56.],
+                name,
+                &format!("tab:{i}"),
+                if i == tab {
+                    "dock.pill-on"
+                } else {
+                    "dock.pill"
+                },
+            )
+            .with_icon(icon)
             .parent(PANEL),
         );
-        if let Some(preset) = action.strip_prefix("preset:") {
-            scene.push(Widget::icon(&format!("cover-{index}"),
-                [450., rect[1] + 5., 68., 38.], &format!("aether.{preset}"), "agent.cover").parent(PANEL));
+    }
+    label(
+        &mut scene,
+        "page-title",
+        [274., 16., 480., 52.],
+        TABS[tab].0,
+        "text.primary",
+    );
+    let mut next = false;
+    let mut y = 102.;
+    let controls = &state["controls"];
+    let mut switches = |scene: &mut Scene, items: &[(&str, &str)]| {
+        for (id, name) in items {
+            if toggle(scene, y, name, id, &controls[id]) {
+                y += 72.;
+            }
         }
-
+    };
+    match tab {
+        0 => next = appearance(&mut scene, state, page),
+        1 => {
+            switches(
+                &mut scene,
+                &[("double_tap", "双敲透视"), ("passthrough", "实景透视")],
+            );
+            label(
+                &mut scene,
+                "controller-info",
+                [274., y + 16., 578., 52.],
+                "当前会话未提供手柄配对或电量管理",
+                "text.secondary",
+            );
+        }
+        2 => {
+            switches(&mut scene, &[("wifi", "无线网络"), ("bluetooth", "蓝牙")]);
+            if y == 102. {
+                label(
+                    &mut scene,
+                    "network-info",
+                    [274., y, 578., 52.],
+                    "当前会话未提供网络或蓝牙控制",
+                    "text.secondary",
+                );
+            }
+        }
+        3 => {
+            label(
+                &mut scene,
+                "volume-heading",
+                [274., 88., 578., 36.],
+                "扬声器音量",
+                "text.primary",
+            );
+            volume_slider(
+                &mut scene,
+                PANEL,
+                [274., 134., 578., 56.],
+                state["levels"]["volume"].as_f64(),
+                controls["mute"].as_bool(),
+            );
+            if let Some(fov) = state["horizontal_fov_deg"].as_f64() {
+                label(
+                    &mut scene,
+                    "fov",
+                    [274., 220., 578., 52.],
+                    &format!("水平视场   {fov:.1}°"),
+                    "taskbar.number",
+                );
+            }
+        }
+        4 => label(
+            &mut scene,
+            "synapse-info",
+            [274., 102., 578., 56.],
+            "当前会话未提供跨端设备管理",
+            "text.secondary",
+        ),
+        _ => {
+            switches(&mut scene, &[("power_saver", "节能模式")]);
+            toggle(
+                &mut scene,
+                y,
+                "受保护窗口快照",
+                "snapshot_access",
+                &state["snapshot_access"],
+            );
+            y += 72.;
+            label(
+                &mut scene,
+                "audit-title",
+                [274., y, 578., 40.],
+                "快照记录 · 每次访问均需手柄确认",
+                "text.primary",
+            );
+            let events: Vec<_> = state["snapshot_events"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .rev()
+                .collect();
+            for (i, event) in events.iter().skip(page * 4).take(4).enumerate() {
+                let outcome = match event[1].as_str() {
+                    Some("approved") => "已批准",
+                    Some("requested") => "等待确认",
+                    Some("cancelled") => "已取消",
+                    Some("delivered") => "已交付只读快照",
+                    Some("disconnected") => "请求者已退出",
+                    _ => continue,
+                };
+                label(
+                    &mut scene,
+                    &format!("audit-{i}"),
+                    [274., y + 46. + i as f32 * 44., 578., 40.],
+                    &format!("#{}  {outcome}", event[0]),
+                    "text.secondary",
+                );
+            }
+            next = events.len() > (page + 1) * 4;
+        }
     }
     if page > 0 {
-        scene.push(
-            Widget::button(
-                "back",
-                [20., footer, 100., 48.],
-                "上一页",
-                "back",
-                "button.secondary",
-            )
-            .parent(PANEL),
+        icon_button(
+            &mut scene,
+            PANEL,
+            "back",
+            [730., 508., 56., 56.],
+            "go-previous-symbolic",
+            "back",
+            true,
         );
     }
-    if items.len() > (page + 1) * 5 {
-        scene.push(
-            Widget::button(
-                "next",
-                [440., footer, 100., 48.],
-                "下一页",
-                "next",
-                "button.secondary",
-            )
-            .parent(PANEL),
+    if next {
+        icon_button(
+            &mut scene,
+            PANEL,
+            "next",
+            [796., 508., 56., 56.],
+            "go-next-symbolic",
+            "next",
+            true,
         );
     }
     if !message.is_empty() {
-    scene.push(
-        Widget::text(
+        label(
+            &mut scene,
             "message",
-            [140., footer, 280., 48.],
+            [274., 508., 448., 52.],
             message,
             "text.secondary",
-        )
-        .parent(PANEL),
-    );
+        );
     }
     scene
 }
@@ -354,11 +510,15 @@ fn main() -> Result<()> {
                     ],
                 };
                 let interaction = states.entry(id.into()).or_default();
-                let release_slider = widget.kind == Kind::Slider && phase == Phase::Release
-                    && interaction.pressed && interaction.interaction_id.as_deref() == Some(&event.interaction_id);
+                let release_slider = widget.kind == Kind::Slider
+                    && phase == Phase::Release
+                    && interaction.pressed
+                    && interaction.interaction_id.as_deref() == Some(&event.interaction_id);
                 let action = match interaction.apply(widget, &event) {
                     _ if release_slider => {
-                        message = if request(&broker, "volume", json!(widget.value.round() as u32)).is_ok() {
+                        message = if request(&broker, "volume", json!(widget.value.round() as u32))
+                            .is_ok()
+                        {
                             ""
                         } else {
                             "音量设置未获接受"
@@ -373,6 +533,19 @@ fn main() -> Result<()> {
                 message = "";
                 match action.as_str() {
                     "close" => break,
+                    "mute-toggle" => {
+                        let value = state["controls"]["mute"]
+                            .as_bool()
+                            .context("mute unavailable")?;
+                        if request(&broker, "mute", json!(!value)).is_err() {
+                            message = "静音设置未获接受";
+                        }
+                    }
+                    _ if action.starts_with("theme:") => {
+                        if request(&broker, "preset", json!(&action[6..])).is_err() {
+                            message = "天象设置未获接受";
+                        }
+                    }
                     "back" => page = page.saturating_sub(1),
                     "next" => page += 1,
                     _ if action.starts_with("tab:") => {
