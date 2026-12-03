@@ -1,3 +1,9 @@
+xr-settings (1.0.6) unstable; urgency=medium
+
+  * Register settings window controls and correct the light companion preview.
+
+ -- bits <bigbits@hackx.cc>  Thu, 03 Dec 2026 20:54:15 +0800
+
 xr-settings (1.0.5) unstable; urgency=medium
 
   * Show live per-hand status, battery and confirmed controller actions.

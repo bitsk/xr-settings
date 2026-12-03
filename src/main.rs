@@ -139,7 +139,11 @@ fn appearance(scene: &mut Scene, state: &Value, page: usize) -> bool {
         scene.push(
             Widget::icon(
                 &format!("{id}-art"),
-                [3., 3., 128., 58.],
+                if *skin == "light_only" {
+                    [35., 3., 64., 58.]
+                } else {
+                    [3., 3., 128., 58.]
+                },
                 &format!("xr-skin-{skin}"),
                 "tile.surface",
             )
@@ -379,14 +383,10 @@ fn scene(state: &Value, tab: usize, page: usize, message: &str, confirm: Option<
     use xr_spatial_kit::controls::{DISTANCE_M, icon_button, volume_slider};
     let size = [0.94, 0.62];
     let mut scene = Scene::new([880., 580.], size, [0., 1.55, -DISTANCE_M], "world_locked");
-    scene.push(Widget::horizon_panel(
-        PANEL,
-        [880., 580.],
-        size,
-        -12.,
-        5.,
-        DISTANCE_M,
-    ));
+    scene.push(
+        Widget::horizon_panel(PANEL, [880., 580.], size, -12., 5., DISTANCE_M)
+            .with_action(format!("{}settings", xr_protocols::PANEL_WINDOW_CONTROLS)),
+    );
     scene.push(Widget::card("background", [0., 0., 880., 580.], "panel.glass").parent(PANEL));
     label(
         &mut scene,
@@ -739,6 +739,9 @@ fn main() -> Result<()> {
         ensure!(packet.fds.is_empty(), "unexpected descriptor");
         let data = &packet.message["payload"];
         match packet.message["type"].as_str() {
+            Some("ComponentCommand") if data["panel"] == "settings" && data["intent"] == "hide" => {
+                break;
+            }
             Some("SessionEnding") => break,
             Some("SceneApplied") => {
                 revision = data["revision"]
