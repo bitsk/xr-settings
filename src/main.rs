@@ -313,6 +313,7 @@ fn controller_page(s: &mut Scene, state: &Value, confirm: Option<&str>) {
             );
         }
         let paired = h["paired"].as_bool();
+        let shared_pair = info["shared_pair"] == true;
         for (op, text, y, enabled) in [
             ("vibrate", "测试轻振", 107., h["link"] == true),
             (
@@ -321,13 +322,19 @@ fn controller_page(s: &mut Scene, state: &Value, confirm: Option<&str>) {
                 } else {
                     "pair"
                 },
-                if paired == Some(true) {
+                if shared_pair {
+                    if paired == Some(true) {
+                        "接收器已配对"
+                    } else {
+                        "使用下方接收器配对"
+                    }
+                } else if paired == Some(true) {
                     "解除配对"
                 } else {
                     "配对"
                 },
                 166.,
-                paired.is_some() && h["searching"] != true,
+                !shared_pair && paired.is_some() && h["searching"] != true,
             ),
         ] {
             let action = format!("{op}:{side}");
@@ -344,14 +351,29 @@ fn controller_page(s: &mut Scene, state: &Value, confirm: Option<&str>) {
             );
         }
     }
-    toggle(
-        s,
-        332.,
-        "无手柄开机自动配对",
-        "auto_pair",
-        &info["auto_pair"],
-    );
+    if info["shared_pair"] == true {
+        label(
+            s,
+            "receiver-pair-info",
+            [274., 332., 578., 56.],
+            "此接收器支持手动配对，保留已有绑定。",
+            "text.secondary",
+        );
+    } else {
+        toggle(
+            s,
+            332.,
+            "无手柄开机自动配对",
+            "auto_pair",
+            &info["auto_pair"],
+        );
+    }
     let both = info["hands"].as_array().is_some_and(|hs| {
+        if info["shared_pair"] == true {
+            return hs.len() == 2
+                && hs.iter().any(|h| h["paired"] != true)
+                && hs.iter().all(|h| h["searching"] != true);
+        }
         hs.len() == 2
             && hs
                 .iter()
@@ -361,7 +383,11 @@ fn controller_page(s: &mut Scene, state: &Value, confirm: Option<&str>) {
         Widget::button(
             "pair-both",
             [274., 400., 578., 52.],
-            "配对双手柄",
+            if info["shared_pair"] == true {
+                "开始接收器配对"
+            } else {
+                "配对双手柄"
+            },
             "pair:both",
             "dock.pill",
         )
