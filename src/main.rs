@@ -38,7 +38,10 @@ fn request(socket: &Path, action: &str, value: Value) -> Result<Value> {
     let packet = peer.recv(35000)?.context("settings broker timed out")?;
     ensure!(
         packet.fds.is_empty() && packet.message["ok"] == true,
-        "settings request rejected"
+        "{}",
+        packet.message["error"]
+            .as_str()
+            .unwrap_or("settings request rejected")
     );
     Ok(packet.message["result"].clone())
 }
@@ -455,16 +458,13 @@ fn scene(state: &Value, tab: usize, page: usize, message: &str, confirm: Option<
             }
         }
         2 => {
-            switches(&mut scene, &[("wifi", "无线网络"), ("bluetooth", "蓝牙")]);
-            if y == 102. {
-                label(
-                    &mut scene,
-                    "network-info",
-                    [274., y, 578., 52.],
-                    "当前会话未提供网络或蓝牙控制",
-                    "text.secondary",
-                );
-            }
+            toggle(&mut scene, 76., "无线网络", "wifi", &controls["wifi"]);
+            xr_spatial_kit::bluetooth::cards(
+                &mut scene,
+                PANEL,
+                [274., 154., 580., 398.],
+                &state["bluetooth"],
+            );
         }
         3 => {
             label(
@@ -664,6 +664,10 @@ fn main() -> Result<()> {
         ],
         &[],
     )?;
+    let bt_socket = broker.clone();
+    let mut bluetooth = xr_spatial_kit::bluetooth::BluetoothPanel::new("settings", move |value| {
+        request(&bt_socket, "bluetooth", value)
+    });
     let mut state = request(&broker, "state", Value::Null)?;
     let mut revision = 0u64;
     let (mut tab, mut page) = (initial_tab, 0usize);
@@ -675,6 +679,10 @@ fn main() -> Result<()> {
     let mut confirmation: Option<(String, Value, std::time::Instant)> = None;
     let mut last_probe = std::time::Instant::now();
     loop {
+        if bluetooth.update(tab == 2)? {
+            state["bluetooth"] = bluetooth.state.clone();
+            dirty = true;
+        }
         if matches!(tab, 1 | 4) && last_probe.elapsed() >= std::time::Duration::from_secs(1) {
             last_probe = std::time::Instant::now();
             let key = if tab == 1 {
@@ -733,7 +741,14 @@ fn main() -> Result<()> {
             dirty = false;
             pending = true;
         }
-        let Some(packet) = client.recv(if matches!(tab, 1 | 4) { 500 } else { -1 })? else {
+        let Some(packet) = client.recv(if tab == 2 {
+            100
+        } else if matches!(tab, 1 | 4) {
+            500
+        } else {
+            -1
+        })?
+        else {
             continue;
         };
         ensure!(packet.fds.is_empty(), "unexpected descriptor");
@@ -798,6 +813,10 @@ fn main() -> Result<()> {
                     _ => continue,
                 };
                 message = "";
+                if let Some(op) = action.strip_prefix("bt:") {
+                    bluetooth.action(op)?;
+                    continue;
+                }
                 match action.as_str() {
                     "close" => break,
                     "cancel-forget" => confirmation = None,
@@ -871,7 +890,12 @@ fn main() -> Result<()> {
                         }
                     }
                 }
-                state = request(&broker, "state", Value::Null)?;
+                if tab != 2 || !action.starts_with("tab:") {
+                    state = request(&broker, "state", Value::Null)?;
+                }
+                if tab == 2 {
+                    state["bluetooth"] = bluetooth.state.clone();
+                }
                 if tab == 4 {
                     state["remote_android"] =
                         request(&broker, "remote_android", json!({"page":page}))
