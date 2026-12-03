@@ -582,14 +582,17 @@ fn main() -> Result<()> {
         PathBuf::from(env::var_os("XDG_RUNTIME_DIR").context("XDG_RUNTIME_DIR required")?);
     let mut desktop = runtime.join("xr-desktop/shell.sock");
     let mut broker = runtime.join("xr-settings/control.sock");
+    let mut initial_tab = 0;
     let mut args = env::args_os().skip(1);
     while let Some(arg) = args.next() {
         if arg == "--wm" {
             desktop = args.next().context("WM socket required")?.into();
+        } else if arg == "--controllers" {
+            initial_tab = 1;
         } else if arg == "--settings" {
             broker = args.next().context("broker socket required")?.into();
         } else {
-            bail!("usage: xr-settings [--wm SOCKET] [--settings SOCKET]");
+            bail!("usage: xr-settings [--wm SOCKET] [--settings SOCKET] [--controllers]");
         }
     }
     let mut client = Client::connect_capabilities(
@@ -608,7 +611,7 @@ fn main() -> Result<()> {
     )?;
     let mut state = request(&broker, "state", Value::Null)?;
     let mut revision = 0u64;
-    let (mut tab, mut page) = (0usize, 0usize);
+    let (mut tab, mut page) = (initial_tab, 0usize);
     let mut widgets = BTreeMap::<String, Widget>::new();
     let mut states = BTreeMap::<String, InteractionState>::new();
     let mut nodes = BTreeSet::<String>::new();
@@ -619,7 +622,8 @@ fn main() -> Result<()> {
     loop {
         if tab == 1 && last_probe.elapsed() >= std::time::Duration::from_secs(1) {
             last_probe = std::time::Instant::now();
-            let hands = request(&broker, "controllers", Value::Null)?;
+            let hands = request(&broker, "controllers", Value::Null)
+                .unwrap_or_else(|_| json!({"available":false,"hands":[]}));
             if hands != state["controllers"] {
                 state["controllers"] = hands;
                 dirty = true;

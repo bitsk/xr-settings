@@ -1,4 +1,4 @@
-xr-settings (1.0.4) unstable; urgency=medium
+xr-settings (1.0.5) unstable; urgency=medium
 
   * Show live per-hand status, battery and confirmed controller actions.
 

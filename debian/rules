@@ -13,7 +13,8 @@ override_dh_auto_build:
 	cargo build --release --offline --locked --manifest-path debian/build/Cargo.toml $(if $(XR_CARGO_TARGET),--target $(XR_CARGO_TARGET))
 override_dh_auto_install:
 	install -Dm755 $(CARGO_TARGET_DIR)/$(if $(XR_CARGO_TARGET),$(XR_CARGO_TARGET)/)release/xr-settings debian/xr-settings/usr/bin/xr-settings
-	install -Dm644 share/xr-settings.desktop debian/xr-settings/usr/share/applications/xr-settings.desktop
+	install -d debian/xr-settings/usr/share/applications
+	install -m644 share/*.desktop debian/xr-settings/usr/share/applications/
 	install -d debian/xr-settings/usr/share/icons/hicolor/256x256/apps
 	install -m644 share/skins/*.png debian/xr-settings/usr/share/icons/hicolor/256x256/apps/
 override_dh_shlibdeps:
