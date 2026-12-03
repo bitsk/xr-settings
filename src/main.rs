@@ -202,7 +202,170 @@ fn appearance(scene: &mut Scene, state: &Value, page: usize) -> bool {
     presets.len() > (page + 1) * 4 || saved.len() > (page + 1) * 2
 }
 
-fn scene(state: &Value, tab: usize, page: usize, message: &str) -> Scene {
+fn controller_page(s: &mut Scene, state: &Value, confirm: Option<&str>) {
+    let info = &state["controllers"];
+    if let Some(hand) = confirm {
+        let name = if hand == "left" {
+            "左手柄"
+        } else {
+            "右手柄"
+        };
+        label(
+            s,
+            "forget-title",
+            [274., 112., 570., 58.],
+            &format!("解除{name}配对？"),
+            "taskbar.heading",
+        );
+        label(
+            s,
+            "forget-info",
+            [274., 180., 578., 56.],
+            "解除后需按手柄组合键重新配对。",
+            "text.primary",
+        );
+        label(
+            s,
+            "forget-backup",
+            [274., 244., 578., 56.],
+            "若这是最后一只手柄，请先确认可用手势或头显按键。",
+            "text.secondary",
+        );
+        for (id, x, title) in [
+            ("cancel-forget", 274., "保留配对"),
+            ("confirm-forget", 572., "确认解除"),
+        ] {
+            xr_spatial_kit::controls::pill(
+                s,
+                PANEL,
+                id,
+                [x, 336., 274., 56.],
+                title,
+                id,
+                id == "cancel-forget",
+            );
+        }
+        return;
+    }
+    for (i, (side, title)) in [("left", "左手柄"), ("right", "右手柄")]
+        .into_iter()
+        .enumerate()
+    {
+        let x = 274. + i as f32 * 294.;
+        let h = &info["hands"][i];
+        let id = format!("hand-{side}");
+        s.push(Widget::card(&id, [x, 90., 280., 230.], "tile.surface").parent(PANEL));
+        let status = h["status"].as_str().unwrap_or("暂无读数");
+        s.push(
+            Widget::text(
+                &format!("{id}-title"),
+                [15., 8., 256., 42.],
+                &format!("{title} · {status}"),
+                "text.primary",
+            )
+            .parent(&id),
+        );
+        let level = h["percent"].as_u64();
+        let power = level
+            .map(|v| {
+                if v <= 20 {
+                    format!("低电量  {v}%")
+                } else {
+                    format!("{v}%")
+                }
+            })
+            .unwrap_or_else(|| "电量待回报".into());
+        s.push(
+            Widget::text(
+                &format!("{id}-level"),
+                [16., 51., 248., 30.],
+                &power,
+                "taskbar.number",
+            )
+            .parent(&id),
+        );
+        s.push(Widget::card(&format!("{id}-track"), [16., 88., 248., 8.], "dock.pill").parent(&id));
+        if let Some(v) = level.filter(|v| *v > 0) {
+            s.push(
+                Widget::card(
+                    &format!("{id}-fill"),
+                    [16., 88., 248. * v as f32 / 100., 8.],
+                    "button.primary",
+                )
+                .parent(&id),
+            );
+        }
+        let paired = h["paired"].as_bool();
+        for (op, text, y, enabled) in [
+            ("vibrate", "测试轻振", 107., h["link"] == true),
+            (
+                if paired == Some(true) {
+                    "prepare_forget"
+                } else {
+                    "pair"
+                },
+                if paired == Some(true) {
+                    "解除配对"
+                } else {
+                    "配对"
+                },
+                166.,
+                paired.is_some() && h["searching"] != true,
+            ),
+        ] {
+            let action = format!("{op}:{side}");
+            s.push(
+                Widget::button(
+                    &format!("{id}-{op}"),
+                    [14., y, 252., 52.],
+                    text,
+                    &action,
+                    "dock.pill",
+                )
+                .enabled(enabled)
+                .parent(&id),
+            );
+        }
+    }
+    toggle(
+        s,
+        332.,
+        "无手柄开机自动配对",
+        "auto_pair",
+        &info["auto_pair"],
+    );
+    let both = info["hands"].as_array().is_some_and(|hs| {
+        hs.len() == 2
+            && hs
+                .iter()
+                .all(|h| h["paired"] == false && h["searching"] == false)
+    });
+    s.push(
+        Widget::button(
+            "pair-both",
+            [274., 400., 578., 52.],
+            "配对双手柄",
+            "pair:both",
+            "dock.pill",
+        )
+        .enabled(both)
+        .parent(PANEL),
+    );
+    if info["hands"]
+        .as_array()
+        .is_some_and(|hs| hs.iter().any(|h| h["searching"] == true))
+    {
+        label(
+            s,
+            "search-guide",
+            [274., 455., 578., 48.],
+            "左 Menu＋Y，右 Home＋B。长按至振动后松开。",
+            "text.secondary",
+        );
+    }
+}
+
+fn scene(state: &Value, tab: usize, page: usize, message: &str, confirm: Option<&str>) -> Scene {
     use xr_spatial_kit::controls::{DISTANCE_M, icon_button, volume_slider};
     let size = [0.94, 0.62];
     let mut scene = Scene::new([880., 580.], size, [0., 1.55, -DISTANCE_M], "world_locked");
@@ -268,17 +431,18 @@ fn scene(state: &Value, tab: usize, page: usize, message: &str) -> Scene {
     match tab {
         0 => next = appearance(&mut scene, state, page),
         1 => {
-            switches(
-                &mut scene,
-                &[("double_tap", "双敲透视"), ("passthrough", "实景透视")],
-            );
-            label(
-                &mut scene,
-                "controller-info",
-                [274., y + 16., 578., 52.],
-                "当前会话未提供手柄配对或电量管理",
-                "text.secondary",
-            );
+            if page == 0 {
+                controller_page(&mut scene, state, confirm);
+                next = confirm.is_none()
+                    && ["double_tap", "passthrough"]
+                        .iter()
+                        .any(|k| controls[k].is_boolean());
+            } else {
+                switches(
+                    &mut scene,
+                    &[("double_tap", "双敲透视"), ("passthrough", "实景透视")],
+                );
+            }
         }
         2 => {
             switches(&mut scene, &[("wifi", "无线网络"), ("bluetooth", "蓝牙")]);
@@ -450,9 +614,33 @@ fn main() -> Result<()> {
     let mut nodes = BTreeSet::<String>::new();
     let (mut dirty, mut pending) = (true, false);
     let mut message = "";
+    let mut confirmation: Option<(String, Value, std::time::Instant)> = None;
+    let mut last_probe = std::time::Instant::now();
     loop {
+        if tab == 1 && last_probe.elapsed() >= std::time::Duration::from_secs(1) {
+            last_probe = std::time::Instant::now();
+            let hands = request(&broker, "controllers", Value::Null)?;
+            if hands != state["controllers"] {
+                state["controllers"] = hands;
+                dirty = true;
+            }
+            if confirmation
+                .as_ref()
+                .is_some_and(|c| c.2.elapsed().as_secs() >= 20)
+            {
+                confirmation = None;
+                message = "确认已超时";
+                dirty = true;
+            }
+        }
         if dirty && !pending {
-            let model = scene(&state, tab, page, message);
+            let model = scene(
+                &state,
+                tab,
+                page,
+                message,
+                confirmation.as_ref().map(|c| c.0.as_str()),
+            );
             let new_nodes: BTreeSet<_> = model.widgets.iter().map(|w| w.id.clone()).collect();
             let mut operations = model.operations();
             for old in nodes.difference(&new_nodes) {
@@ -469,7 +657,7 @@ fn main() -> Result<()> {
             dirty = false;
             pending = true;
         }
-        let Some(packet) = client.recv(-1)? else {
+        let Some(packet) = client.recv(if tab == 1 { 500 } else { -1 })? else {
             continue;
         };
         ensure!(packet.fds.is_empty(), "unexpected descriptor");
@@ -533,6 +721,35 @@ fn main() -> Result<()> {
                 message = "";
                 match action.as_str() {
                     "close" => break,
+                    "cancel-forget" => confirmation = None,
+                    "confirm-forget" => {
+                        if let Some((hand, token, _)) = confirmation.take() {
+                            message = if request(
+                                &broker,
+                                "confirm_forget",
+                                json!({"hand":hand,"token":token}),
+                            )
+                            .is_ok()
+                            {
+                                "已提交解除请求，等待手柄状态回报"
+                            } else {
+                                "解除请求已失效"
+                            };
+                        }
+                    }
+                    _ if action.starts_with("prepare_forget:") => {
+                        let hand = &action["prepare_forget:".len()..];
+                        match request(&broker, "prepare_forget", json!(hand)) {
+                            Ok(v) => {
+                                confirmation = Some((
+                                    hand.into(),
+                                    v["token"].clone(),
+                                    std::time::Instant::now(),
+                                ))
+                            }
+                            Err(_) => message = "当前无法解除配对",
+                        }
+                    }
                     "mute-toggle" => {
                         let value = state["controls"]["mute"]
                             .as_bool()
@@ -549,6 +766,7 @@ fn main() -> Result<()> {
                     "back" => page = page.saturating_sub(1),
                     "next" => page += 1,
                     _ if action.starts_with("tab:") => {
+                        confirmation = None;
                         tab = action[4..].parse()?;
                         page = 0;
                     }
