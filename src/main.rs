@@ -491,13 +491,58 @@ fn scene(state: &Value, tab: usize, page: usize, message: &str, confirm: Option<
                 );
             }
         }
-        4 => label(
-            &mut scene,
-            "synapse-info",
-            [274., 102., 578., 56.],
-            "当前会话未提供跨端设备管理",
-            "text.secondary",
-        ),
+        4 => {
+            let remote = &state["remote_android"];
+            let status = match remote["state"].as_str() {
+                Some("active") => "已连接",
+                Some("idle" | "frozen") => "已断开",
+                _ => "未配置可用连接",
+            };
+            label(
+                &mut scene,
+                "android-status",
+                [274., 84., 578., 48.],
+                &format!("远程安卓 · {status}"),
+                "taskbar.heading",
+            );
+            if remote["state"].is_string() {
+                toggle(
+                    &mut scene,
+                    143.,
+                    "连接远程安卓",
+                    "remote_android",
+                    &json!(remote["state"] == "active"),
+                );
+            }
+            if remote["state"] == "active" {
+                let apps = remote["apps"].as_array();
+                label(
+                    &mut scene,
+                    "android-apps",
+                    [274., 218., 578., 42.],
+                    &format!(
+                        "已同步 {} 个应用 · 新通知 {} 条",
+                        remote["count"].as_u64().unwrap_or(0),
+                        remote["notifications"].as_u64().unwrap_or(0)
+                    ),
+                    "text.primary",
+                );
+                for (i, app) in apps.into_iter().flatten().enumerate() {
+                    if let Some(name) = app["label"].as_str() {
+                        toggle(
+                            &mut scene,
+                            261. + i as f32 * 60.,
+                            name,
+                            &format!("android-entry-{i}"),
+                            &app["visible"],
+                        );
+                    }
+                }
+                next = remote["count"]
+                    .as_u64()
+                    .is_some_and(|n| n as usize > (page + 1) * 4);
+            }
+        }
         _ => {
             switches(&mut scene, &[("power_saver", "节能模式")]);
             toggle(
@@ -630,12 +675,29 @@ fn main() -> Result<()> {
     let mut confirmation: Option<(String, Value, std::time::Instant)> = None;
     let mut last_probe = std::time::Instant::now();
     loop {
-        if tab == 1 && last_probe.elapsed() >= std::time::Duration::from_secs(1) {
+        if matches!(tab, 1 | 4) && last_probe.elapsed() >= std::time::Duration::from_secs(1) {
             last_probe = std::time::Instant::now();
-            let hands = request(&broker, "controllers", Value::Null)
-                .unwrap_or_else(|_| json!({"available":false,"hands":[]}));
-            if hands != state["controllers"] {
-                state["controllers"] = hands;
+            let key = if tab == 1 {
+                "controllers"
+            } else {
+                "remote_android"
+            };
+            let observed = request(
+                &broker,
+                key,
+                if tab == 4 {
+                    json!({"page":page})
+                } else {
+                    Value::Null
+                },
+            )
+            .unwrap_or_else(|_| json!({"available":false}));
+            if observed != state[key] {
+                if tab == 4 {
+                    let count = observed["count"].as_u64().unwrap_or(0) as usize;
+                    page = page.min(count.saturating_sub(1) / 4);
+                }
+                state[key] = observed;
                 dirty = true;
             }
             if confirmation
@@ -671,7 +733,7 @@ fn main() -> Result<()> {
             dirty = false;
             pending = true;
         }
-        let Some(packet) = client.recv(if tab == 1 { 500 } else { -1 })? else {
+        let Some(packet) = client.recv(if matches!(tab, 1 | 4) { 500 } else { -1 })? else {
             continue;
         };
         ensure!(packet.fds.is_empty(), "unexpected descriptor");
@@ -764,6 +826,22 @@ fn main() -> Result<()> {
                             Err(_) => message = "当前无法解除配对",
                         }
                     }
+                    _ if action.starts_with("android-entry-") => {
+                        if let Some((index, visible)) = action[14..].split_once(':')
+                            && let Ok(i) = index.parse::<usize>()
+                            && let Ok(v) = visible.parse::<bool>()
+                            && let Some(pkg) =
+                                state["remote_android"]["apps"][i]["package"].as_str()
+                            && request(
+                                &broker,
+                                "remote_visibility",
+                                json!({"package":pkg,"visible":v}),
+                            )
+                            .is_err()
+                        {
+                            message = "应用显示状态未获接受";
+                        }
+                    }
                     "mute-toggle" => {
                         let value = state["controls"]["mute"]
                             .as_bool()
@@ -791,6 +869,11 @@ fn main() -> Result<()> {
                     }
                 }
                 state = request(&broker, "state", Value::Null)?;
+                if tab == 4 {
+                    state["remote_android"] =
+                        request(&broker, "remote_android", json!({"page":page}))
+                            .unwrap_or_else(|_| json!({"unavailable":true}));
+                }
                 dirty = true;
             }
             _ => {}
