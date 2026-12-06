@@ -408,7 +408,134 @@ fn controller_page(s: &mut Scene, state: &Value, confirm: Option<&str>) {
     }
 }
 
-fn scene(state: &Value, tab: usize, page: usize, message: &str, confirm: Option<&str>) -> Scene {
+fn phone_controls(scene: &mut Scene, state: &Value, page: usize, view: &str) -> bool {
+    let button = |scene: &mut Scene, id: &str, x, y, w, label: &str| {
+        scene.push(Widget::button(id, [x, y, w, 52.], label, id, "dock.pill").parent(PANEL));
+    };
+    if view == "apps" || view == "files" {
+        button(scene, "phone:home", 274., 88., 222., "返回手机互联");
+        let entries = state[view].as_array().into_iter().flatten();
+        for (i, e) in entries.enumerate() {
+            let y = 160. + i as f32 * 70.;
+            if view == "apps" {
+                toggle(
+                    scene,
+                    y,
+                    e["label"].as_str().unwrap_or("应用"),
+                    &format!("phone-app-{i}"),
+                    &e["visible"],
+                );
+            } else if let Some(name) = e.as_str() {
+                button(scene, &format!("phone-file-{i}"), 274., y, 578., name);
+            }
+        }
+        let count = state[if view == "apps" {
+            "app_count"
+        } else {
+            "file_count"
+        }]
+        .as_u64()
+        .unwrap_or(0);
+        return count > ((page + 1) * 4) as u64;
+    }
+    let linked = state["connected"] == true;
+    let enabled = state["enabled"] == true;
+    let line = if linked {
+        format!(
+            "已连接 · 电量 {}% · 新通知 {}",
+            state["battery"], state["notifications"]
+        )
+    } else if let Some(code) = state["code"].as_str() {
+        format!("在手机输入 {code}")
+    } else if enabled {
+        format!(
+            "Lumen {} · 等待手机",
+            state["instance"].as_str().unwrap_or("")
+        )
+    } else {
+        "手机互联已关闭".to_owned()
+    };
+    label(
+        scene,
+        "phone-status",
+        [274., 84., 578., 50.],
+        &line,
+        "taskbar.heading",
+    );
+    button(
+        scene,
+        "phone:enable",
+        274.,
+        145.,
+        182.,
+        if enabled {
+            "关闭连接"
+        } else {
+            "开启连接"
+        },
+    );
+    if enabled {
+        let paired = state["paired"] == true;
+        button(
+            scene,
+            if paired { "phone:unlink" } else { "phone:pair" },
+            470.,
+            145.,
+            182.,
+            if paired {
+                "解除配对"
+            } else {
+                "开始配对"
+            },
+        );
+    }
+    if linked {
+        button(scene, "phone:apps", 274., 215., 182., "应用显隐");
+        button(scene, "phone:files", 470., 215., 182., "发送文件");
+        button(
+            scene,
+            "phone:send_clipboard",
+            666.,
+            215.,
+            186.,
+            "发送剪贴板",
+        );
+        label(
+            scene,
+            "phone-receive",
+            [274., 279., 578., 52.],
+            "接收文件或文本：在手机选择发送，在头显批准。",
+            "text.secondary",
+        );
+        for (i, (op, title)) in [
+            ("back", "返回"),
+            ("home", "手机主页"),
+            ("recent", "最近应用"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            button(
+                scene,
+                &format!("phone-nav-{op}"),
+                274. + i as f32 * 196.,
+                350.,
+                182.,
+                title,
+            );
+        }
+    }
+    false
+}
+
+fn scene(
+    state: &Value,
+    tab: usize,
+    page: usize,
+    phone_view: &str,
+    message: &str,
+    confirm: Option<&str>,
+) -> Scene {
     use xr_spatial_kit::controls::{DISTANCE_M, icon_button, volume_slider};
     let size = [0.94, 0.62];
     let mut scene = Scene::new([880., 580.], size, [0., 1.55, -DISTANCE_M], "world_locked");
@@ -517,7 +644,30 @@ fn scene(state: &Value, tab: usize, page: usize, message: &str, confirm: Option<
                 );
             }
         }
+        4 if phone_view != "cloud" => {
+            scene.push(
+                Widget::button(
+                    "cloud-tab",
+                    [580., 16., 200., 52.],
+                    "远程安卓",
+                    "phone:cloud",
+                    "dock.pill",
+                )
+                .parent(PANEL),
+            );
+            next = phone_controls(&mut scene, &state["phone_link"], page, phone_view);
+        }
         4 => {
+            scene.push(
+                Widget::button(
+                    "phone-tab",
+                    [580., 16., 200., 52.],
+                    "手机互联",
+                    "phone:home",
+                    "dock.pill",
+                )
+                .parent(PANEL),
+            );
             let remote = &state["remote_android"];
             let status = match remote["state"].as_str() {
                 Some("active") => "已连接",
@@ -696,6 +846,7 @@ fn main() -> Result<()> {
     });
     let mut state = request(&broker, "state", Value::Null)?;
     let mut revision = 0u64;
+    let mut phone_view = "cloud";
     let (mut tab, mut page) = (initial_tab, 0usize);
     let mut widgets = BTreeMap::<String, Widget>::new();
     let mut states = BTreeMap::<String, InteractionState>::new();
@@ -713,13 +864,17 @@ fn main() -> Result<()> {
             last_probe = std::time::Instant::now();
             let key = if tab == 1 {
                 "controllers"
-            } else {
+            } else if phone_view == "cloud" {
                 "remote_android"
+            } else {
+                "phone_link"
             };
             let observed = request(
                 &broker,
                 key,
-                if tab == 4 {
+                if key == "phone_link" {
+                    json!({"op":"status","page":page})
+                } else if tab == 4 {
                     json!({"page":page})
                 } else {
                     Value::Null
@@ -727,7 +882,7 @@ fn main() -> Result<()> {
             )
             .unwrap_or_else(|_| json!({"available":false}));
             if observed != state[key] {
-                if tab == 4 {
+                if tab == 4 && phone_view == "cloud" {
                     let count = observed["count"].as_u64().unwrap_or(0) as usize;
                     page = page.min(count.saturating_sub(1) / 4);
                 }
@@ -748,6 +903,7 @@ fn main() -> Result<()> {
                 &state,
                 tab,
                 page,
+                phone_view,
                 message,
                 confirmation.as_ref().map(|c| c.0.as_str()),
             );
@@ -890,6 +1046,38 @@ fn main() -> Result<()> {
                             message = "应用显示状态未获接受";
                         }
                     }
+                    "phone:home" | "phone:cloud" | "phone:files" | "phone:apps" => {
+                        phone_view = match action.as_str() {
+                            "phone:cloud" => "cloud",
+                            "phone:apps" => "apps",
+                            "phone:files" => "files",
+                            _ => "home",
+                        };
+                        page = 0;
+                    }
+                    _ if action.starts_with("phone:") || action.starts_with("phone-") => {
+                        let st = &state["phone_link"];
+                        let req = if let Some(op) = action.strip_prefix("phone-nav-") {
+                            json!({"op":"nav","action":op})
+                        } else if let Some(index) = action
+                            .strip_prefix("phone-file-")
+                            .and_then(|s| s.parse::<usize>().ok())
+                        {
+                            json!({"op":"send_file","name":st["files"][index]})
+                        } else if let Some((i, v)) = action
+                            .strip_prefix("phone-app-")
+                            .and_then(|s| s.split_once(':'))
+                        {
+                            json!({"op":"visible","package":st["apps"][i.parse::<usize>()?]["package"],"visible":v=="true"})
+                        } else if action == "phone:enable" {
+                            json!({"op":"enable","enabled":st["enabled"]!=true})
+                        } else {
+                            json!({"op":action.trim_start_matches("phone:")})
+                        };
+                        if request(&broker, "phone_link", req).is_err() {
+                            message = "手机互联操作未获接受";
+                        }
+                    }
                     "mute-toggle" => {
                         let value = state["controls"]["mute"]
                             .as_bool()
@@ -922,7 +1110,11 @@ fn main() -> Result<()> {
                 if tab == 2 {
                     state["bluetooth"] = bluetooth.state.clone();
                 }
-                if tab == 4 {
+                if tab == 4 && phone_view != "cloud" {
+                    state["phone_link"] =
+                        request(&broker, "phone_link", json!({"op":"status","page":page}))
+                            .unwrap_or_default();
+                } else if tab == 4 {
                     state["remote_android"] =
                         request(&broker, "remote_android", json!({"page":page}))
                             .unwrap_or_else(|_| json!({"unavailable":true}));
