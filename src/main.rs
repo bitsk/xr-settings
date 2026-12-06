@@ -413,38 +413,27 @@ fn phone_controls(scene: &mut Scene, state: &Value, page: usize, view: &str) -> 
         let id = action.replace(':', "-");
         scene.push(Widget::button(&id, [x, y, w, 52.], label, action, "dock.pill").parent(PANEL));
     };
-    if view == "apps" || view == "files" {
+    if view == "apps" {
         button(scene, "phone:home", 274., 88., 222., "返回手机互联");
-        let entries = state[view].as_array().into_iter().flatten();
-        for (i, e) in entries.enumerate() {
-            let y = 160. + i as f32 * 70.;
-            if view == "apps" {
-                toggle(
-                    scene,
-                    y,
-                    e["label"].as_str().unwrap_or("应用"),
-                    &format!("phone-app-{i}"),
-                    &e["visible"],
-                );
-            } else if let Some(name) = e.as_str() {
-                button(scene, &format!("phone-file-{i}"), 274., y, 578., name);
-            }
+        for (i, entry) in state["apps"].as_array().into_iter().flatten().enumerate() {
+            toggle(
+                scene,
+                160. + i as f32 * 70.,
+                entry["label"].as_str().unwrap_or("应用"),
+                &format!("phone-app-{i}"),
+                &entry["visible"],
+            );
         }
-        let count = state[if view == "apps" {
-            "app_count"
-        } else {
-            "file_count"
-        }]
-        .as_u64()
-        .unwrap_or(0);
-        return count > ((page + 1) * 4) as u64;
+        return state["app_count"].as_u64().unwrap_or(0) > ((page + 1) * 4) as u64;
     }
     let linked = state["connected"] == true;
     let enabled = state["enabled"] == true;
     let line = if linked {
         format!(
-            "已连接 · 电量 {}% · 新通知 {}",
-            state["battery"], state["notifications"]
+            "{} · {}% · 新通知 {}",
+            state["device_name"].as_str().unwrap_or("Android 手机"),
+            state["battery"],
+            state["notifications"]
         )
     } else if let Some(code) = state["code"].as_str() {
         format!("在手机输入 {code}")
@@ -492,39 +481,49 @@ fn phone_controls(scene: &mut Scene, state: &Value, page: usize, view: &str) -> 
     }
     if linked {
         button(scene, "phone:apps", 274., 215., 182., "应用显隐");
-        button(scene, "phone:files", 470., 215., 182., "发送文件");
         button(
             scene,
-            "phone:send_clipboard",
-            666.,
+            "phone:notifications",
+            470.,
             215.,
-            186.,
-            "发送剪贴板",
+            230.,
+            if state["notice_sync"] == false {
+                "开启通知同步"
+            } else {
+                "关闭通知同步"
+            },
         );
         label(
             scene,
-            "phone-receive",
-            [274., 279., 578., 52.],
-            "接收文件或文本：在手机选择发送，在头显批准。",
-            "text.secondary",
+            "phone-mode",
+            [274., 290., 510., 46.],
+            if state["multiscreen"] == true {
+                "多窗虚拟屏"
+            } else {
+                "标准单屏"
+            },
+            "taskbar.heading",
         );
-        for (i, (op, title)) in [
-            ("back", "返回"),
-            ("home", "手机主页"),
-            ("recent", "最近应用"),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            button(
-                scene,
-                &format!("phone-nav-{op}"),
-                274. + i as f32 * 196.,
-                350.,
-                182.,
-                title,
-            );
-        }
+    } else if let Some(code) = state["code"]
+        .as_str()
+        .filter(|s| s.len() == 6 && s.bytes().all(|b| b.is_ascii_digit()))
+    {
+        scene.push(
+            Widget::icon(
+                "phone-pair-qr",
+                [274., 216., 190., 190.],
+                &format!("lumen-pair-{code}"),
+                "text.primary",
+            )
+            .parent(PANEL),
+        );
+        label(
+            scene,
+            "phone-code",
+            [494., 265., 310., 68.],
+            code,
+            "taskbar.heading",
+        );
     }
     false
 }
@@ -1052,24 +1051,18 @@ fn main() -> Result<()> {
                             message = "应用显示状态未获接受";
                         }
                     }
-                    "phone:home" | "phone:cloud" | "phone:files" | "phone:apps" => {
+                    "phone:home" | "phone:cloud" | "phone:apps" => {
                         phone_view = match action.as_str() {
                             "phone:cloud" => "cloud",
                             "phone:apps" => "apps",
-                            "phone:files" => "files",
                             _ => "home",
                         };
                         page = 0;
                     }
                     _ if action.starts_with("phone:") || action.starts_with("phone-") => {
                         let st = &state["phone_link"];
-                        let req = if let Some(op) = action.strip_prefix("phone-nav-") {
-                            json!({"op":"nav","action":op})
-                        } else if let Some(index) = action
-                            .strip_prefix("phone-file-")
-                            .and_then(|s| s.parse::<usize>().ok())
-                        {
-                            json!({"op":"send_file","name":st["files"][index]})
+                        let req = if action == "phone:notifications" {
+                            json!({"op":"notifications","enabled":st["notice_sync"]==false})
                         } else if let Some((i, v)) = action
                             .strip_prefix("phone-app-")
                             .and_then(|s| s.split_once(':'))
@@ -1147,7 +1140,7 @@ mod tests {
         for (view, expected) in [
             ("home", "phone:unlink"),
             ("apps", "phone:home"),
-            ("files", "phone-file-0"),
+            ("home", "phone:notifications"),
         ] {
             let mut scene = Scene::new(
                 [880., 580.],
@@ -1161,6 +1154,14 @@ mod tests {
                     .widgets
                     .iter()
                     .any(|widget| widget.action_id == expected)
+            );
+            assert!(
+                !scene
+                    .widgets
+                    .iter()
+                    .any(|w| w.action_id.starts_with("phone-nav-")
+                        || w.action_id == "phone:files"
+                        || w.action_id == "phone:send_clipboard")
             );
             assert!(scene.widgets.iter().all(|widget| {
                 widget
