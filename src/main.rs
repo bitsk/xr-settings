@@ -409,8 +409,9 @@ fn controller_page(s: &mut Scene, state: &Value, confirm: Option<&str>) {
 }
 
 fn phone_controls(scene: &mut Scene, state: &Value, page: usize, view: &str) -> bool {
-    let button = |scene: &mut Scene, id: &str, x, y, w, label: &str| {
-        scene.push(Widget::button(id, [x, y, w, 52.], label, id, "dock.pill").parent(PANEL));
+    let button = |scene: &mut Scene, action: &str, x, y, w, label: &str| {
+        let id = action.replace(':', "-");
+        scene.push(Widget::button(&id, [x, y, w, 52.], label, action, "dock.pill").parent(PANEL));
     };
     if view == "apps" || view == "files" {
         button(scene, "phone:home", 274., 88., 222., "返回手机互联");
@@ -818,12 +819,14 @@ fn main() -> Result<()> {
     while let Some(arg) = args.next() {
         if arg == "--wm" {
             desktop = args.next().context("WM socket required")?.into();
+        } else if arg == "--phone" {
+            initial_tab = 4;
         } else if arg == "--controllers" {
             initial_tab = 1;
         } else if arg == "--settings" {
             broker = args.next().context("broker socket required")?.into();
         } else {
-            bail!("usage: xr-settings [--wm SOCKET] [--settings SOCKET] [--controllers]");
+            bail!("usage: xr-settings [--wm SOCKET] [--settings SOCKET] [--controllers | --phone]");
         }
     }
     let mut client = Client::connect_capabilities(
@@ -846,7 +849,10 @@ fn main() -> Result<()> {
     });
     let mut state = request(&broker, "state", Value::Null)?;
     let mut revision = 0u64;
-    let mut phone_view = "cloud";
+    let mut phone_view = if initial_tab == 4 { "home" } else { "cloud" };
+    if initial_tab == 4 {
+        state["phone_link"] = request(&broker, "phone_link", json!({"op":"status"}))?;
+    }
     let (mut tab, mut page) = (initial_tab, 0usize);
     let mut widgets = BTreeMap::<String, Widget>::new();
     let mut states = BTreeMap::<String, InteractionState>::new();
