@@ -1132,3 +1132,42 @@ fn main() -> Result<()> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn phone_pages_have_valid_scene_ids_and_keep_their_action_names() {
+        let state = json!({
+            "enabled": true, "connected": true, "paired": true,
+            "apps": [{"package": "org.example.notes", "label": "Notes", "visible": true}],
+            "files": ["sample.txt"], "app_count": 1, "file_count": 1,
+        });
+        for (view, expected) in [
+            ("home", "phone:unlink"),
+            ("apps", "phone:home"),
+            ("files", "phone-file-0"),
+        ] {
+            let mut scene = Scene::new(
+                [880., 580.],
+                [0.94, 0.62],
+                [0., 1.55, -1.65],
+                "world_locked",
+            );
+            phone_controls(&mut scene, &state, 0, view);
+            assert!(
+                scene
+                    .widgets
+                    .iter()
+                    .any(|widget| widget.action_id == expected)
+            );
+            assert!(scene.widgets.iter().all(|widget| {
+                widget
+                    .id
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+            }));
+        }
+    }
+}
