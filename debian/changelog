@@ -1,3 +1,9 @@
+xr-settings (1.0.12) unstable; urgency=medium
+
+  * Keep settings pages and confirmation actions in a single task panel.
+
+ -- openKylin XR SIG <xr@lists.openkylin.top>  Wed, 16 Dec 2026 17:25:23 +0800
+
 xr-settings (1.0.11) unstable; urgency=medium
 
   * Present phone pairing and connection management.
