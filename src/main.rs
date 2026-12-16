@@ -2,7 +2,7 @@
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeMap,
     env,
     path::{Path, PathBuf},
 };
@@ -211,47 +211,38 @@ fn appearance(scene: &mut Scene, state: &Value, page: usize) -> bool {
 
 fn controller_page(s: &mut Scene, state: &Value, confirm: Option<&str>) {
     let info = &state["controllers"];
+    if info["available"] != true && confirm.is_none() {
+        xr_spatial_kit::controls::notice(
+            s,
+            PANEL,
+            "controller-status",
+            [274., 106., 570., 58.],
+            "当前没有可管理的手柄",
+        );
+        return;
+    }
     if let Some(hand) = confirm {
         let name = if hand == "left" {
             "左手柄"
         } else {
             "右手柄"
         };
-        label(
+        xr_spatial_kit::controls::confirmation(
             s,
-            "forget-title",
-            [274., 112., 570., 58.],
+            PANEL,
+            [80., 126., 720., 306.],
             &format!("解除{name}配对？"),
-            "taskbar.heading",
-        );
-        label(
-            s,
-            "forget-info",
-            [274., 180., 578., 56.],
             "解除后需按手柄组合键重新配对。",
-            "text.primary",
+            ("cancel-forget", "保留配对"),
+            ("confirm-forget", "确认解除"),
         );
         label(
             s,
             "forget-backup",
-            [274., 244., 578., 56.],
+            [80., 262., 720., 56.],
             "若这是最后一只手柄，请先确认可用手势或头显按键。",
             "text.secondary",
         );
-        for (id, x, title) in [
-            ("cancel-forget", 274., "保留配对"),
-            ("confirm-forget", 572., "确认解除"),
-        ] {
-            xr_spatial_kit::controls::pill(
-                s,
-                PANEL,
-                id,
-                [x, 336., 274., 56.],
-                title,
-                id,
-                id == "cancel-forget",
-            );
-        }
         return;
     }
     for (i, (side, title)) in [("left", "左手柄"), ("right", "右手柄")]
@@ -414,7 +405,7 @@ fn phone_controls(scene: &mut Scene, state: &Value, page: usize, view: &str) -> 
         scene.push(Widget::button(&id, [x, y, w, 52.], label, action, "dock.pill").parent(PANEL));
     };
     if view == "apps" {
-        button(scene, "phone:home", 274., 88., 222., "返回手机互联");
+        xr_spatial_kit::controls::back(scene, PANEL, "phone-home", "phone:home", [20., 10.]);
         for (i, entry) in state["apps"].as_array().into_iter().flatten().enumerate() {
             toggle(
                 scene,
@@ -528,6 +519,24 @@ fn phone_controls(scene: &mut Scene, state: &Value, page: usize, view: &str) -> 
     false
 }
 
+fn route(
+    tab: usize,
+    phone_view: &str,
+    confirm: bool,
+    bluetooth: &Value,
+) -> xr_component_ipc::PanelRoute {
+    let path: &[&str] = if tab == 4 && phone_view == "apps" {
+        &["phone-apps"]
+    } else {
+        &[]
+    };
+    xr_component_ipc::PanelRoute::new(
+        xr_component_ipc::PanelLayer::Task,
+        path,
+        confirm || tab == 2 && xr_spatial_kit::bluetooth::modal(bluetooth),
+    )
+}
+
 fn scene(
     state: &Value,
     tab: usize,
@@ -539,15 +548,41 @@ fn scene(
     use xr_spatial_kit::controls::{DISTANCE_M, icon_button, volume_slider};
     let size = [0.94, 0.62];
     let mut scene = Scene::new([880., 580.], size, [0., 1.55, -DISTANCE_M], "world_locked");
-    scene.push(
-        Widget::horizon_panel(PANEL, [880., 580.], size, -12., 5., DISTANCE_M)
-            .with_action(format!("{}settings", xr_protocols::PANEL_WINDOW_CONTROLS)),
+    let navigation = route(tab, phone_view, confirm.is_some(), &state["bluetooth"]);
+    let modal = navigation.modal;
+    xr_spatial_kit::controls::panel(
+        &mut scene,
+        Widget::horizon_panel(PANEL, [880., 580.], size, -12., 5., DISTANCE_M),
+        "settings",
+        "background",
+        navigation,
     );
-    scene.push(Widget::card("background", [0., 0., 880., 580.], "panel.glass").parent(PANEL));
+    if modal {
+        if confirm.is_some() {
+            controller_page(&mut scene, state, confirm);
+        } else {
+            xr_spatial_kit::bluetooth::cards(
+                &mut scene,
+                PANEL,
+                [70., 80., 740., 420.],
+                &state["bluetooth"],
+            );
+        }
+        return scene;
+    }
     label(
         &mut scene,
         "settings-title",
-        [28., 16., 224., 52.],
+        [
+            if tab == 4 && phone_view == "apps" {
+                100.
+            } else {
+                28.
+            },
+            16.,
+            170.,
+            52.,
+        ],
         "空间设置",
         "text.primary",
     );
@@ -784,15 +819,13 @@ fn scene(
             true,
         );
     }
-    if !message.is_empty() {
-        label(
-            &mut scene,
-            "message",
-            [274., 508., 448., 52.],
-            message,
-            "text.secondary",
-        );
-    }
+    xr_spatial_kit::controls::notice(
+        &mut scene,
+        PANEL,
+        "message",
+        [274., 508., 448., 52.],
+        message,
+    );
     scene
 }
 
@@ -855,7 +888,7 @@ fn main() -> Result<()> {
     let (mut tab, mut page) = (initial_tab, 0usize);
     let mut widgets = BTreeMap::<String, Widget>::new();
     let mut states = BTreeMap::<String, InteractionState>::new();
-    let mut nodes = BTreeSet::<String>::new();
+    let mut nodes = BTreeMap::new();
     let (mut dirty, mut pending) = (true, false);
     let mut message = "";
     let mut confirmation: Option<(String, Value, std::time::Instant)> = None;
@@ -912,10 +945,10 @@ fn main() -> Result<()> {
                 message,
                 confirmation.as_ref().map(|c| c.0.as_str()),
             );
-            let new_nodes: BTreeSet<_> = model.widgets.iter().map(|w| w.id.clone()).collect();
-            let mut operations = model.operations();
-            for old in nodes.difference(&new_nodes) {
-                operations.push(json!({"op":"remove_node","node_id":old}));
+            let (operations, new_nodes) = model.delta(&nodes);
+            if operations.is_empty() {
+                dirty = false;
+                continue;
             }
             client.send("SceneTransaction",json!({"base_revision":revision.to_string(),"revision":(revision+1).to_string(),"operations":operations}),&[])?;
             widgets = model
@@ -941,8 +974,38 @@ fn main() -> Result<()> {
         ensure!(packet.fds.is_empty(), "unexpected descriptor");
         let data = &packet.message["payload"];
         match packet.message["type"].as_str() {
-            Some("ComponentCommand") if data["panel"] == "settings" && data["intent"] == "hide" => {
-                break;
+            Some("ComponentCommand") if data["panel"] == "settings" => {
+                let active = route(tab, phone_view, confirmation.is_some(), &bluetooth.state);
+                if !active.accepts(data) {
+                    continue;
+                }
+                match data["intent"].as_str() {
+                    Some("hide") => break,
+                    Some("back") => {
+                        if confirmation.is_some() {
+                            confirmation = None;
+                        } else if tab == 2 && active.modal {
+                            bluetooth.cancel_prompt()?;
+                            state["bluetooth"] = bluetooth.state.clone();
+                        } else if tab == 4 && phone_view == "apps" {
+                            phone_view = "home";
+                            page = 0;
+                            match request(&broker, "phone_link", json!({"op":"status"})) {
+                                Ok(status) => state["phone_link"] = status,
+                                Err(error) => {
+                                    eprintln!("refresh phone status on return: {error:#}");
+                                    state["phone_link"] = json!({"available":false});
+                                }
+                            }
+                        } else {
+                            continue;
+                        }
+                        states.clear();
+                        message = "";
+                        dirty = true;
+                    }
+                    _ => {}
+                }
             }
             Some("SessionEnding") => break,
             Some("SceneApplied") => {
@@ -1002,6 +1065,8 @@ fn main() -> Result<()> {
                 message = "";
                 if let Some(op) = action.strip_prefix("bt:") {
                     bluetooth.action(op)?;
+                    state["bluetooth"] = bluetooth.state.clone();
+                    dirty = true;
                     continue;
                 }
                 match action.as_str() {
@@ -1095,6 +1160,9 @@ fn main() -> Result<()> {
                     _ if action.starts_with("tab:") => {
                         confirmation = None;
                         tab = action[4..].parse()?;
+                        if phone_view == "apps" {
+                            phone_view = "home";
+                        }
                         page = 0;
                     }
                     _ => {
