@@ -530,7 +530,9 @@ fn phone_controls(scene: &mut Scene, state: &Value, page: usize, view: &str) -> 
         scene.push(Widget::button(&id, [x, y, w, 52.], label, action, "dock.pill").parent(PANEL));
     };
     if view == "apps" {
-        xr_spatial_kit::controls::back(scene, PANEL, "phone-home", "phone:home", [20., 10.]);
+        if page == 0 {
+            xr_spatial_kit::controls::back(scene, PANEL, "phone-home", "phone:home", [24., 12.]);
+        }
         for (i, entry) in state["apps"].as_array().into_iter().flatten().enumerate() {
             toggle(
                 scene,
@@ -646,6 +648,7 @@ fn phone_controls(scene: &mut Scene, state: &Value, page: usize, view: &str) -> 
 
 fn route(
     tab: usize,
+    page: usize,
     phone_view: &str,
     confirm: bool,
     bluetooth: &Value,
@@ -655,11 +658,44 @@ fn route(
     } else {
         &[]
     };
-    xr_component_ipc::PanelRoute::new(
+    let mut route = xr_component_ipc::PanelRoute::new(
         xr_component_ipc::PanelLayer::Task,
         path,
         confirm || tab == 2 && xr_spatial_kit::bluetooth::modal(bluetooth),
-    )
+    );
+    let page = if tab == 2 {
+        bluetooth["page"].as_u64().unwrap_or(0) as usize
+    } else {
+        page
+    };
+    if page > 0 {
+        route.path.push(format!("tab-{tab}-page-{page}"));
+    }
+    route
+}
+
+// Page numbers remain one bounded route step, even for long device lists.
+fn previous(tab: usize, page: &mut usize, view: &mut &str) -> bool {
+    if *page > 0 {
+        *page -= 1;
+    } else if tab == 4 && *view == "apps" {
+        *view = "home";
+    } else {
+        return false;
+    }
+    true
+}
+
+fn refresh_phone_page(broker: &Path, state: &mut Value, view: &str, page: usize) {
+    let (key, query) = if view == "cloud" {
+        ("remote_android", json!({"page":page}))
+    } else {
+        ("phone_link", json!({"op":"status","page":page}))
+    };
+    state[key] = request(broker, key, query).unwrap_or_else(|error| {
+        eprintln!("refresh {key} on navigation: {error:#}");
+        json!({"available":false, "unavailable":true})
+    });
 }
 
 fn scene(
@@ -676,11 +712,13 @@ fn scene(
     let mut scene = Scene::new([880., 580.], size, [0., 1.55, -DISTANCE_M], "world_locked");
     let navigation = route(
         tab,
+        page,
         phone_view,
         confirm.is_some() || agent.modal(),
         &state["bluetooth"],
     );
     let modal = navigation.modal;
+    let nested = !navigation.path.is_empty();
     xr_spatial_kit::controls::panel(
         &mut scene,
         Widget::horizon_panel(PANEL, [880., 580.], size, -12., 5., DISTANCE_M),
@@ -706,16 +744,7 @@ fn scene(
     label(
         &mut scene,
         "settings-title",
-        [
-            if tab == 4 && phone_view == "apps" {
-                100.
-            } else {
-                28.
-            },
-            16.,
-            170.,
-            52.,
-        ],
+        [if nested { 104. } else { 28. }, 16., 170., 52.],
         "空间设置",
         "text.primary",
     );
@@ -728,6 +757,10 @@ fn scene(
         "close",
         true,
     );
+    if nested && (tab == 2 || page > 0) {
+        let action = if tab == 2 { "bt:prev" } else { "back" };
+        xr_spatial_kit::controls::back(&mut scene, PANEL, "settings-back", action, [24., 12.]);
+    }
     let mut tabs = TABS;
     if state["wivrn"].is_object() {
         tabs[1] = ("WiVRn 无线串流", "xr-controllers-symbolic");
@@ -786,12 +819,12 @@ fn scene(
         }
         2 => {
             toggle(&mut scene, 76., "无线网络", "wifi", &controls["wifi"]);
-            xr_spatial_kit::bluetooth::cards(
-                &mut scene,
-                PANEL,
-                [274., 154., 580., 398.],
-                &state["bluetooth"],
-            );
+            // Failed Wi-Fi changes share the status row with Bluetooth.
+            let mut bt = state["bluetooth"].clone();
+            if !message.is_empty() {
+                bt["error"] = json!(message);
+            }
+            xr_spatial_kit::bluetooth::cards(&mut scene, PANEL, [274., 154., 580., 398.], &bt);
         }
         3 => {
             if state["levels"]["volume"].is_number() || !state["wivrn"].is_object() {
@@ -947,35 +980,27 @@ fn scene(
             next = events.len() > (page + 1) * 4;
         }
     }
-    if page > 0 {
-        icon_button(
+    let paging = page > 0 || next;
+    if paging {
+        xr_spatial_kit::page::pager(
             &mut scene,
             PANEL,
-            "back",
-            [730., 508., 56., 56.],
-            "go-previous-symbolic",
-            "back",
+            [604., 506., 248., 60.],
+            page,
+            next,
             true,
+            ["back", "next"],
         );
     }
-    if next {
-        icon_button(
+    if tab != 2 {
+        xr_spatial_kit::controls::notice(
             &mut scene,
             PANEL,
-            "next",
-            [796., 508., 56., 56.],
-            "go-next-symbolic",
-            "next",
-            true,
+            "message",
+            [274., 508., if paging { 316. } else { 578. }, 52.],
+            message,
         );
     }
-    xr_spatial_kit::controls::notice(
-        &mut scene,
-        PANEL,
-        "message",
-        [274., 508., 448., 52.],
-        message,
-    );
     scene
 }
 
@@ -1156,6 +1181,7 @@ fn main() -> Result<()> {
             Some("ComponentCommand") if data["panel"] == "settings" => {
                 let active = route(
                     tab,
+                    page,
                     phone_view,
                     confirmation.is_some() || agent.modal(),
                     &bluetooth.state,
@@ -1173,15 +1199,11 @@ fn main() -> Result<()> {
                         } else if tab == 2 && active.modal {
                             bluetooth.cancel_prompt()?;
                             state["bluetooth"] = bluetooth.state.clone();
-                        } else if tab == 4 && phone_view == "apps" {
-                            phone_view = "home";
-                            page = 0;
-                            match request(&broker, "phone_link", json!({"op":"status"})) {
-                                Ok(status) => state["phone_link"] = status,
-                                Err(error) => {
-                                    eprintln!("refresh phone status on return: {error:#}");
-                                    state["phone_link"] = json!({"available":false});
-                                }
+                        } else if tab == 2 && !active.path.is_empty() {
+                            bluetooth.action("prev")?;
+                        } else if previous(tab, &mut page, &mut phone_view) {
+                            if tab == 4 {
+                                refresh_phone_page(&broker, &mut state, phone_view, page);
                             }
                         } else {
                             continue;
@@ -1317,7 +1339,7 @@ fn main() -> Result<()> {
                             message = "应用显示状态未获接受";
                         }
                     }
-                    "phone:home" | "phone:cloud" | "phone:apps" => {
+                    "phone:cloud" | "phone:apps" => {
                         phone_view = match action.as_str() {
                             "phone:cloud" => "cloud",
                             "phone:apps" => "apps",
@@ -1356,7 +1378,12 @@ fn main() -> Result<()> {
                             message = "天象设置未获接受";
                         }
                     }
-                    "back" => page = page.saturating_sub(1),
+                    "back" | "phone:home" => {
+                        if !previous(tab, &mut page, &mut phone_view) {
+                            continue;
+                        }
+                        states.clear();
+                    }
                     "next" => page += 1,
                     _ if action.starts_with("tab:") => {
                         confirmation = None;
@@ -1387,14 +1414,8 @@ fn main() -> Result<()> {
                 if tab == 2 {
                     state["bluetooth"] = bluetooth.state.clone();
                 }
-                if tab == 4 && phone_view != "cloud" {
-                    state["phone_link"] =
-                        request(&broker, "phone_link", json!({"op":"status","page":page}))
-                            .unwrap_or_default();
-                } else if tab == 4 {
-                    state["remote_android"] =
-                        request(&broker, "remote_android", json!({"page":page}))
-                            .unwrap_or_else(|_| json!({"unavailable":true}));
+                if tab == 4 {
+                    refresh_phone_page(&broker, &mut state, phone_view, page);
                 }
                 dirty = true;
             }
@@ -1407,6 +1428,24 @@ fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pages_back_before_their_parent_and_reject_stale_navigation() {
+        let mut page = 2;
+        let mut view = "apps";
+        let saved = route(4, page, view, false, &Value::Null);
+        assert_eq!(saved.path, ["phone-apps", "tab-4-page-2"]);
+        for expected in [1, 0] {
+            assert!(previous(4, &mut page, &mut view));
+            assert_eq!((page, view), (expected, "apps"));
+            assert!(!route(4, page, view, false, &Value::Null).accepts(&json!({"route":saved})));
+        }
+        assert!(previous(4, &mut page, &mut view));
+        assert_eq!(view, "home");
+        assert!(!previous(4, &mut page, &mut view));
+        assert!(route(0, 0, view, false, &Value::Null).path.is_empty());
+        assert_eq!(route(1, 1, view, true, &Value::Null).path, ["tab-1-page-1"]);
+    }
 
     #[test]
     fn phone_pages_have_valid_scene_ids_and_keep_their_action_names() {
