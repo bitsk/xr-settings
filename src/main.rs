@@ -1384,7 +1384,10 @@ fn main() -> Result<()> {
                         }
                         states.clear();
                     }
-                    "next" => page += 1,
+                    "next" => {
+                        page += 1;
+                        states.clear();
+                    }
                     _ if action.starts_with("tab:") => {
                         confirmation = None;
                         tab = action[4..].parse()?;
@@ -1408,7 +1411,13 @@ fn main() -> Result<()> {
                         }
                     }
                 }
-                if tab != 2 || !action.starts_with("tab:") {
+                // Navigation uses the committed view. A full device probe can block on
+                // unavailable session controls. Phone lists fetch just their own page below.
+                let local = matches!(
+                    action.as_str(),
+                    "back" | "next" | "cancel-forget" | "phone:cloud" | "phone:apps"
+                );
+                if !local && (tab != 2 || !action.starts_with("tab:")) {
                     state = request(&broker, "state", Value::Null)?;
                 }
                 if tab == 2 {
