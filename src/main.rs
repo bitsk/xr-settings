@@ -401,6 +401,129 @@ fn controller_page(s: &mut Scene, state: &Value, confirm: Option<&str>) {
     }
 }
 
+fn wireless_page(scene: &mut Scene, stream: &Value, page: usize) -> bool {
+    let paired = stream["paired"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+    let button = |scene: &mut Scene, id: &str, rect, text: &str, action: &str, active: bool| {
+        xr_spatial_kit::controls::pill(scene, PANEL, id, rect, text, action, active);
+    };
+    if page > 0 {
+        label(
+            scene,
+            "paired-title",
+            [274., 84., 570., 48.],
+            "已配对头显",
+            "taskbar.heading",
+        );
+        for (i, headset) in paired.iter().skip((page - 1) * 4).take(4).enumerate() {
+            let y = 146. + i as f32 * 78.;
+            if let (Some(name), Some(key)) = (headset["name"].as_str(), headset["key"].as_str()) {
+                label(
+                    scene,
+                    &format!("headset-{i}"),
+                    [274., y, 384., 56.],
+                    name,
+                    "text.primary",
+                );
+                button(
+                    scene,
+                    &format!("revoke-{i}"),
+                    [670., y, 180., 56.],
+                    "解除配对",
+                    &format!("wivrn_revoke:{key}"),
+                    false,
+                );
+            }
+        }
+        return paired.len() > page * 4;
+    }
+    let connected = stream["connected"] == true;
+    let status = if connected {
+        format!("已连接 · {}", stream["headset"].as_str().unwrap_or(""))
+    } else {
+        "等待头显连接".into()
+    };
+    label(
+        scene,
+        "stream-status",
+        [274., 84., 400., 56.],
+        &status,
+        "taskbar.heading",
+    );
+    if connected {
+        button(
+            scene,
+            "disconnect",
+            [680., 84., 170., 56.],
+            "断开",
+            "wivrn_disconnect",
+            false,
+        );
+    }
+    let pairing = stream["pairing"] == true;
+    let pin = stream["pin"].as_str().unwrap_or("");
+    label(
+        scene,
+        "pair-status",
+        [274., 154., 360., 56.],
+        &format!("配对 PIN   {pin}"),
+        "text.primary",
+    );
+    button(
+        scene,
+        "pair",
+        [650., 154., 200., 56.],
+        if pairing {
+            "取消配对"
+        } else {
+            "开启配对"
+        },
+        if pairing {
+            "wivrn_pair:false"
+        } else {
+            "wivrn_pair:true"
+        },
+        pairing,
+    );
+    label(
+        scene,
+        "codec-title",
+        [274., 226., 570., 44.],
+        "视频编码 · 下次连接生效",
+        "text.primary",
+    );
+    for (i, codec) in ["auto", "h264", "h265", "av1"].iter().enumerate() {
+        button(
+            scene,
+            &format!("codec-{codec}"),
+            [274. + 146. * i as f32, 280., 136., 56.],
+            if *codec == "auto" { "自动" } else { codec },
+            &format!("wivrn_codec:{codec}"),
+            stream["codec"] == *codec,
+        );
+    }
+    if let Some(rate) = stream["bitrate_bps"].as_u64() {
+        label(
+            scene,
+            "stream-rate",
+            [274., 360., 310., 56.],
+            &format!("码率   {:.1} Mb/s", rate as f64 / 1e6),
+            "taskbar.number",
+        );
+        button(
+            scene,
+            "bitrate-settings",
+            [590., 360., 260., 56.],
+            "在头显调整码率",
+            "wivrn_bitrate_settings",
+            false,
+        );
+    }
+    !paired.is_empty()
+}
+
 fn phone_controls(scene: &mut Scene, state: &Value, page: usize, view: &str) -> bool {
     let button = |scene: &mut Scene, action: &str, x, y, w, label: &str| {
         let id = action.replace(':', "-");
@@ -605,7 +728,11 @@ fn scene(
         "close",
         true,
     );
-    for (i, (name, icon)) in TABS.iter().enumerate() {
+    let mut tabs = TABS;
+    if state["wivrn"].is_object() {
+        tabs[1] = ("WiVRn 无线串流", "xr-controllers-symbolic");
+    }
+    for (i, (name, icon)) in tabs.iter().enumerate() {
         scene.push(
             Widget::button(
                 &format!("tab-{i}"),
@@ -626,7 +753,7 @@ fn scene(
         &mut scene,
         "page-title",
         [274., 16., 480., 52.],
-        TABS[tab].0,
+        tabs[tab].0,
         "text.primary",
     );
     let mut next = false;
@@ -642,6 +769,7 @@ fn scene(
     match tab {
         zhiwei::TAB => agent.render(&mut scene),
         0 => next = appearance(&mut scene, state, page),
+        1 if state["wivrn"].is_object() => next = wireless_page(&mut scene, &state["wivrn"], page),
         1 => {
             if page == 0 {
                 controller_page(&mut scene, state, confirm);
@@ -666,20 +794,31 @@ fn scene(
             );
         }
         3 => {
-            label(
-                &mut scene,
-                "volume-heading",
-                [274., 88., 578., 36.],
-                "扬声器音量",
-                "text.primary",
-            );
-            volume_slider(
-                &mut scene,
-                PANEL,
-                [274., 134., 578., 56.],
-                state["levels"]["volume"].as_f64(),
-                controls["mute"].as_bool(),
-            );
+            if state["levels"]["volume"].is_number() || !state["wivrn"].is_object() {
+                label(
+                    &mut scene,
+                    "volume-heading",
+                    [274., 88., 578., 36.],
+                    "扬声器音量",
+                    "text.primary",
+                );
+                volume_slider(
+                    &mut scene,
+                    PANEL,
+                    [274., 134., 578., 56.],
+                    state["levels"]["volume"].as_f64(),
+                    controls["mute"].as_bool(),
+                );
+            }
+            if let Some(hz) = state["device_capability_profile"]["refresh_rate_hz"].as_f64() {
+                label(
+                    &mut scene,
+                    "display-rate",
+                    [274., 290., 578., 52.],
+                    &format!("头显刷新率   {hz:.1} Hz"),
+                    "taskbar.number",
+                );
+            }
             if let Some(fov) = state["horizontal_fov_deg"].as_f64() {
                 label(
                     &mut scene,
@@ -933,7 +1072,9 @@ fn main() -> Result<()> {
         }
         if matches!(tab, 1 | 4) && last_probe.elapsed() >= std::time::Duration::from_secs(1) {
             last_probe = std::time::Instant::now();
-            let key = if tab == 1 {
+            let key = if tab == 1 && state["wivrn"].is_object() {
+                "wivrn"
+            } else if tab == 1 {
                 "controllers"
             } else if phone_view == "cloud" {
                 "remote_android"
@@ -950,8 +1091,12 @@ fn main() -> Result<()> {
                 } else {
                     Value::Null
                 },
-            )
-            .unwrap_or_else(|_| json!({"available":false}));
+            );
+            let observed = if key == "wivrn" {
+                observed?
+            } else {
+                observed.unwrap_or_else(|_| json!({"available":false}))
+            };
             if observed != state[key] {
                 if tab == 4 && phone_view == "cloud" {
                     let count = observed["count"].as_u64().unwrap_or(0) as usize;
@@ -1049,6 +1194,11 @@ fn main() -> Result<()> {
                 }
             }
             Some("SessionEnding") => break,
+            Some("DeviceCapabilityProfile") => {
+                state["horizontal_fov_deg"] = data["fov_horizontal_deg"].clone();
+                state["device_capability_profile"] = data.clone();
+                dirty = true;
+            }
             Some("SceneApplied") => {
                 revision = data["revision"]
                     .as_str()
