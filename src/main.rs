@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+mod pages;
 mod zhiwei;
 use anyhow::{Context, Result, bail, ensure};
+use pages::{HOME, LAYOUT, Pages, SEARCH, SPACE, STORAGE, SYSTEM};
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
@@ -10,15 +12,6 @@ use std::{
 use xr_component_ipc::{Client, SeqPacket};
 use xr_spatial_kit::{Action, InteractionState, Kind, Phase, PointerEvent, Scene, Widget};
 
-const TABS: [(&str, &str); 7] = [
-    ("天象与外观", "xr-passthrough-symbolic"),
-    ("手柄与输入", "xr-controllers-symbolic"),
-    ("网络与蓝牙", "xr-bluetooth-symbolic"),
-    ("声音与显示", "ukui-xr-audio"),
-    ("灵犀跨端", "video-display"),
-    ("隐私与系统", "security-high"),
-    ("知微助手", "ukui-xr-status-settings"),
-];
 const PRESETS: [(&str, &str); 5] = [
     ("qingkong", "晴空"),
     ("liuxia", "流霞"),
@@ -702,6 +695,21 @@ fn refresh_phone_page(broker: &Path, state: &mut Value, view: &str, page: usize)
     });
 }
 
+fn navigation(
+    tab: usize,
+    page: usize,
+    view: &str,
+    modal: bool,
+    bt: &Value,
+    pages: &Pages,
+) -> xr_component_ipc::PanelRoute {
+    let mut r = route(tab, page, view, modal, bt);
+    if !pages.history.is_empty() {
+        r.path.insert(0, format!("settings-{tab}"));
+    }
+    r
+}
+
 fn scene(
     state: &Value,
     tab: usize,
@@ -710,16 +718,18 @@ fn scene(
     message: &str,
     confirm: Option<&str>,
     agent: &zhiwei::Zhiwei,
+    pages: &Pages,
 ) -> Scene {
     use xr_spatial_kit::controls::{DISTANCE_M, icon_button, volume_slider};
     let size = [0.94, 0.62];
     let mut scene = Scene::new([880., 580.], size, [0., 1.55, -DISTANCE_M], "world_locked");
-    let navigation = route(
+    let navigation = navigation(
         tab,
         page,
         phone_view,
         confirm.is_some() || agent.modal(),
         &state["bluetooth"],
+        pages,
     );
     let modal = navigation.modal;
     let nested = !navigation.path.is_empty();
@@ -761,22 +771,29 @@ fn scene(
         "close",
         true,
     );
-    if nested && (tab == 2 || page > 0) {
-        let action = if tab == 2 { "bt:prev" } else { "back" };
+    if nested && !(tab == 4 && phone_view == "apps" && page == 0) {
+        let action = if tab == 2 && state["bluetooth"]["page"].as_u64().unwrap_or(0) > 0 {
+            "bt:prev"
+        } else {
+            "back"
+        };
         xr_spatial_kit::controls::back(&mut scene, PANEL, "settings-back", action, [24., 12.]);
     }
-    let mut tabs = TABS;
-    if state["wivrn"].is_object() {
-        tabs[1] = ("WiVRn 无线串流", "xr-controllers-symbolic");
-    }
-    for (i, (name, icon)) in tabs.iter().enumerate() {
+    let title = |n: usize| {
+        if n == 1 && (state["wivrn"].is_object() || pages.wireless()) {
+            "WiVRn 无线串流"
+        } else {
+            pages::TITLES[n]
+        }
+    };
+    for (i, &(dest, icon)) in pages::RAIL.iter().enumerate() {
         scene.push(
             Widget::button(
-                &format!("tab-{i}"),
+                &format!("tab-{dest}"),
                 [28., 88. + i as f32 * 70., 224., 56.],
-                name,
-                &format!("tab:{i}"),
-                if i == tab {
+                title(dest),
+                &format!("tab:{dest}"),
+                if pages.group(tab) == dest {
                     "dock.pill-on"
                 } else {
                     "dock.pill"
@@ -789,10 +806,23 @@ fn scene(
     label(
         &mut scene,
         "page-title",
-        [274., 16., 480., 52.],
-        tabs[tab].0,
+        [274., 16., 305., 52.],
+        title(tab),
         "text.primary",
     );
+    if !matches!(tab, 4 | zhiwei::TAB | SEARCH)
+        && !pages.history.iter().any(|(id, _)| *id == SEARCH)
+    {
+        xr_spatial_kit::controls::pill(
+            &mut scene,
+            PANEL,
+            "search",
+            [600., 16., 180., 52.],
+            "搜索设置",
+            "search",
+            false,
+        );
+    }
     let mut next = false;
     let mut y = 102.;
     let controls = &state["controls"];
@@ -831,7 +861,7 @@ fn scene(
             xr_spatial_kit::bluetooth::cards(&mut scene, PANEL, [274., 154., 580., 398.], &bt);
         }
         3 => {
-            if state["levels"]["volume"].is_number() || !state["wivrn"].is_object() {
+            if state["levels"]["volume"].is_number() {
                 label(
                     &mut scene,
                     "volume-heading",
@@ -846,25 +876,24 @@ fn scene(
                     state["levels"]["volume"].as_f64(),
                     controls["mute"].as_bool(),
                 );
-            }
-            if let Some(hz) = state["device_capability_profile"]["refresh_rate_hz"].as_f64() {
+            } else {
                 label(
                     &mut scene,
-                    "display-rate",
-                    [274., 290., 578., 52.],
-                    &format!("头显刷新率   {hz:.1} Hz"),
-                    "taskbar.number",
+                    "no-audio",
+                    [274., 88., 578., 48.],
+                    "当前没有可调节的音频输出",
+                    "text.secondary",
                 );
             }
-            if let Some(fov) = state["horizontal_fov_deg"].as_f64() {
-                label(
-                    &mut scene,
-                    "fov",
-                    [274., 220., 578., 52.],
-                    &format!("水平视场   {fov:.1}°"),
-                    "taskbar.number",
-                );
-            }
+            xr_spatial_kit::controls::pill(
+                &mut scene,
+                PANEL,
+                "phone-notices",
+                [274., 240., 578., 60.],
+                "手机通知同步",
+                "go:4",
+                false,
+            );
         }
         4 if phone_view != "cloud" => {
             scene.push(
@@ -941,8 +970,7 @@ fn scene(
                     .is_some_and(|n| n as usize > (page + 1) * 4);
             }
         }
-        _ => {
-            switches(&mut scene, &[("power_saver", "节能模式")]);
+        5 => {
             toggle(
                 &mut scene,
                 y,
@@ -983,6 +1011,7 @@ fn scene(
             }
             next = events.len() > (page + 1) * 4;
         }
+        _ => next = pages.render(&mut scene, tab, page, state),
     }
     let paging = page > 0 || next;
     if paging {
@@ -1025,7 +1054,7 @@ fn main() -> Result<()> {
         PathBuf::from(env::var_os("XDG_RUNTIME_DIR").context("XDG_RUNTIME_DIR required")?);
     let mut desktop = runtime.join("xr-desktop/shell.sock");
     let mut broker = runtime.join("xr-settings/control.sock");
-    let mut initial_tab = 0;
+    let mut initial_tab = HOME;
     let mut args = env::args_os().skip(1);
     while let Some(arg) = args.next() {
         if arg == "--wm" {
@@ -1062,7 +1091,12 @@ fn main() -> Result<()> {
     let mut bluetooth = xr_spatial_kit::bluetooth::BluetoothPanel::new("settings", move |value| {
         request(&bt_socket, "bluetooth", value)
     });
-    let mut state = request(&broker, "state", Value::Null)?;
+    let mut pages = Pages::default();
+    let mut state = if initial_tab == HOME {
+        json!({"device_capability_profile":client.welcome["device_capability_profile"]})
+    } else {
+        request(&broker, "state", Value::Null)?
+    };
     let mut revision = 0u64;
     let mut phone_view = if initial_tab == 4 { "home" } else { "cloud" };
     if initial_tab == 4 {
@@ -1073,7 +1107,11 @@ fn main() -> Result<()> {
     let mut states = BTreeMap::<String, InteractionState>::new();
     let mut nodes = BTreeMap::new();
     let (mut dirty, mut pending) = (true, false);
-    let mut message = "";
+    let mut message = if pages.load(&broker, tab, page).is_ok() {
+        ""
+    } else {
+        "系统信息暂不可用"
+    };
     let mut agent = zhiwei::Zhiwei::default();
     if tab == zhiwei::TAB && agent.load(&broker).is_err() {
         message = "读取知微设置失败";
@@ -1094,6 +1132,16 @@ fn main() -> Result<()> {
                     dirty = true;
                 }
             }
+        }
+        if tab == STORAGE
+            && pages.scanning()
+            && last_probe.elapsed() >= std::time::Duration::from_millis(300)
+        {
+            last_probe = std::time::Instant::now();
+            if pages.poll(&broker).is_err() {
+                message = "无法完成个人文件统计";
+            }
+            dirty = true;
         }
         if bluetooth.update(tab == 2)? {
             state["bluetooth"] = bluetooth.state.clone();
@@ -1152,6 +1200,7 @@ fn main() -> Result<()> {
                 message,
                 confirmation.as_ref().map(|c| c.0.as_str()),
                 &agent,
+                &pages,
             );
             let (operations, new_nodes) = model.delta(&nodes);
             if operations.is_empty() {
@@ -1171,7 +1220,7 @@ fn main() -> Result<()> {
         }
         let Some(packet) = client.recv(if tab == 2 {
             100
-        } else if matches!(tab, 1 | 4) || agent.busy() {
+        } else if matches!(tab, 1 | 4) || agent.busy() || (tab == STORAGE && pages.scanning()) {
             500
         } else {
             -1
@@ -1183,12 +1232,13 @@ fn main() -> Result<()> {
         let data = &packet.message["payload"];
         match packet.message["type"].as_str() {
             Some("ComponentCommand") if data["panel"] == "settings" => {
-                let active = route(
+                let active = navigation(
                     tab,
                     page,
                     phone_view,
                     confirmation.is_some() || agent.modal(),
                     &bluetooth.state,
+                    &pages,
                 );
                 if !active.accepts(data) {
                     continue;
@@ -1203,9 +1253,11 @@ fn main() -> Result<()> {
                         } else if tab == 2 && active.modal {
                             bluetooth.cancel_prompt()?;
                             state["bluetooth"] = bluetooth.state.clone();
-                        } else if tab == 2 && !active.path.is_empty() {
+                        } else if tab == 2 && bluetooth.state["page"].as_u64().unwrap_or(0) > 0 {
                             bluetooth.action("prev")?;
-                        } else if previous(tab, &mut page, &mut phone_view) {
+                        } else if previous(tab, &mut page, &mut phone_view)
+                            || pages.pop(&mut tab, &mut page)
+                        {
                             if tab == 4 {
                                 refresh_phone_page(&broker, &mut state, phone_view, page);
                             }
@@ -1213,7 +1265,11 @@ fn main() -> Result<()> {
                             continue;
                         }
                         states.clear();
-                        message = "";
+                        message = if pages.load(&broker, tab, page).is_ok() {
+                            ""
+                        } else {
+                            "无法读取设置"
+                        };
                         dirty = true;
                     }
                     _ => {}
@@ -1234,6 +1290,12 @@ fn main() -> Result<()> {
             }
             Some("Error" | "SceneRejected") => bail!("desktop rejected settings scene"),
             Some("Cancel") => states.clear(),
+            Some("InputEvent") if tab == SEARCH && data["phase"] == "keyboard" => {
+                if pages.keyboard(data) {
+                    page = 0;
+                    dirty = true;
+                }
+            }
             Some("InputEvent") if tab == zhiwei::TAB && data["phase"] == "keyboard" => {
                 dirty |= agent.keyboard(data);
             }
@@ -1296,8 +1358,25 @@ fn main() -> Result<()> {
                     dirty = true;
                     continue;
                 }
+                let prior = tab;
+                let handled = match pages.action(&broker, &mut tab, &mut page, &action) {
+                    Ok(handled) => handled,
+                    Err(_) => {
+                        message = "未能更改设置";
+                        dirty = true;
+                        continue;
+                    }
+                };
                 match action.as_str() {
+                    _ if handled => {}
                     "close" => break,
+                    _ if action.starts_with("light:") => {
+                        if request(&broker, "brightness", json!(action[6..].parse::<u64>()?))
+                            .is_err()
+                        {
+                            message = "亮度设置未获接受";
+                        }
+                    }
                     "cancel-forget" => confirmation = None,
                     "confirm-forget" => {
                         if let Some((hand, token, _)) = confirmation.take() {
@@ -1343,7 +1422,7 @@ fn main() -> Result<()> {
                             message = "应用显示状态未获接受";
                         }
                     }
-                    "phone:cloud" | "phone:apps" => {
+                    "phone:cloud" | "phone:apps" | "phone:home" => {
                         phone_view = match action.as_str() {
                             "phone:cloud" => "cloud",
                             "phone:apps" => "apps",
@@ -1382,8 +1461,10 @@ fn main() -> Result<()> {
                             message = "天象设置未获接受";
                         }
                     }
-                    "back" | "phone:home" => {
-                        if !previous(tab, &mut page, &mut phone_view) {
+                    "back" => {
+                        if !previous(tab, &mut page, &mut phone_view)
+                            && !pages.pop(&mut tab, &mut page)
+                        {
                             continue;
                         }
                         states.clear();
@@ -1392,22 +1473,24 @@ fn main() -> Result<()> {
                         page += 1;
                         states.clear();
                     }
-                    _ if action.starts_with("tab:") => {
+                    _ if action.starts_with("tab:")
+                        || action.starts_with("go:")
+                        || action == "search" =>
+                    {
+                        let dest = if action == "search" {
+                            SEARCH
+                        } else {
+                            action.split_once(':').unwrap().1.parse()?
+                        };
+                        ensure!(dest < pages::TITLES.len());
                         confirmation = None;
-                        tab = action[4..].parse()?;
+                        pages.open(&mut tab, &mut page, dest, action.starts_with("tab:"));
+                        phone_view = if tab == 4 { "home" } else { "cloud" };
                         agent = zhiwei::Zhiwei::default();
-                        if tab == zhiwei::TAB {
-                            if agent.load(&broker).is_err() {
-                                message = "读取知微设置失败";
-                            }
-                            page = 0;
-                            dirty = true;
-                            continue;
+                        if tab == zhiwei::TAB && agent.load(&broker).is_err() {
+                            message = "读取知微设置失败";
                         }
-                        if phone_view == "apps" {
-                            phone_view = "home";
-                        }
-                        page = 0;
+                        states.clear();
                     }
                     _ => {
                         if activate(&broker, &action).is_err() {
@@ -1421,7 +1504,12 @@ fn main() -> Result<()> {
                     action.as_str(),
                     "back" | "next" | "cancel-forget" | "phone:cloud" | "phone:apps"
                 );
-                if !local && (tab != 2 || !action.starts_with("tab:")) {
+                if (prior != tab || matches!(action.as_str(), "back" | "next"))
+                    && pages.load(&broker, tab, page).is_err()
+                {
+                    message = "读取设置失败";
+                }
+                if !local && !handled && matches!(tab, 0..=5 | SPACE | LAYOUT | SYSTEM) {
                     state = request(&broker, "state", Value::Null)?;
                 }
                 if tab == 2 {
@@ -1461,12 +1549,73 @@ mod tests {
     }
 
     #[test]
+    fn search_and_hardware_use_the_current_profile_only() {
+        let mut pages = Pages::default();
+        for query in ["neihe", "内核"] {
+            assert!(pages.keyboard(&json!({"kind":"text","text":query})));
+            let ui = scene(
+                &Value::Null,
+                SEARCH,
+                0,
+                "home",
+                "",
+                None,
+                &Default::default(),
+                &pages,
+            );
+            assert!(
+                ui.widgets
+                    .iter()
+                    .any(|w| w.action_id == format!("go:{}", pages::ABOUT))
+            );
+            pages = Pages::default();
+        }
+        let hardware = |state: &Value| {
+            scene(
+                state,
+                pages::HARDWARE,
+                0,
+                "home",
+                "",
+                None,
+                &Default::default(),
+                &pages,
+            )
+            .widgets
+            .into_iter()
+            .map(|w| w.text)
+            .collect::<Vec<_>>()
+            .join(" ")
+        };
+        let missing = hardware(&Value::Null);
+        assert!(!missing.contains(" Hz") && !missing.contains(" × ") && !missing.contains("GiB"));
+        let shown = hardware(&json!({"device_capability_profile":{
+            "eye_viewports_px":[[101,201],[103,203]],"refresh_rate_hz":83.5,"fov_horizontal_deg":61.5,
+            "device_name":"private-model"}}));
+        assert!(shown.contains("101 × 201") && shown.contains("103 × 203"));
+        assert!(
+            shown.contains("83.5 Hz")
+                && shown.contains("61.5°")
+                && !shown.contains("private-model")
+        );
+    }
+
+    #[test]
     fn saved_themes_can_page_without_emptying_the_preset_row() {
         let state = json!({
             "presets": ["qingkong", "liuxia", "xingye"],
             "saved": ["aether.liuxia", "aether.qingkong", "aether.xingye"],
         });
-        let ui = scene(&state, 0, 1, "cloud", "", None, &Default::default());
+        let ui = scene(
+            &state,
+            0,
+            1,
+            "cloud",
+            "",
+            None,
+            &Default::default(),
+            &Pages::default(),
+        );
         let actions: Vec<_> = ui.widgets.iter().map(|w| w.action_id.as_str()).collect();
         assert!(actions.contains(&"theme:qingkong"));
         assert!(actions.contains(&"restore:aether.xingye"));

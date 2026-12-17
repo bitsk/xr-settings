@@ -4,6 +4,7 @@ import argparse
 import contextlib
 import json
 import os
+import platform
 from pathlib import Path
 import selectors
 import socket
@@ -40,6 +41,12 @@ def run(target, broker_binary):
         (base / 'xr/environments').symlink_to(Path(__file__).resolve().parents[2] / 'xr-environments/environments')
         env = {**os.environ, 'XDG_RUNTIME_DIR': tmp, 'XDG_DATA_DIRS': tmp + ':/usr/share', 'XDG_DATA_HOME': str(base/'data'), 'XDG_CONFIG_HOME': str(base/'config'),
                'PATH': str(target) + os.pathsep + os.environ['PATH']}
+        entries = base/'data/applications'
+        entries.mkdir(parents=True)
+        app_id = 'example-settings.desktop'
+        (entries/app_id).write_text('[Desktop Entry]\nType=Application\nName=000 Settings Test\n'
+                                   'Exec=/usr/bin/true %U\nMimeType=application/pdf;\n')
+        subprocess.run(['update-desktop-database', entries], check=True)
         wm = stack.enter_context(child(target/'examples/cognitive_fixture', wm_socket,
                                  env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0))
         def reply():
@@ -91,6 +98,52 @@ def run(target, broker_binary):
             return any(c.get('endpoint') == 'xr-settings' and c.get('node_count', 0) > 0
                        for c in peers)
         until(has_panel)
+        facts = query('overview')['result']
+        assert facts['arch'] == os.uname().machine and os.uname().release.startswith(facts['kernel'])
+        assert facts['distribution_version'] == platform.freedesktop_os_release()['VERSION_ID']
+        memory = next(int(line.split()[1])*1024 for line in Path('/proc/meminfo').read_text().splitlines()
+                      if line.startswith('MemTotal:'))
+        assert facts['memory'] == memory
+        fs = os.statvfs(Path.home())
+        assert facts['storage']['total'] == fs.f_frsize * fs.f_blocks
+        assert query('versions')['ok']
+        assert not query('preferences', {'size':'invalid'})['ok']
+        assert not query('preferences', {'start':True,'id':'../app.desktop'})['ok']
+        assert not query('applications', {'id':app_id,'type':'web','set':True})['ok']
+        tap(500,140)  # About, components, hardware and nested Back
+        tap(380,430)
+        tap(48,40)
+        tap(715,430)
+        tap(48,40)
+        tap(48,40)
+        tap(525,274)
+        tap(540,167)
+        until(lambda: 'totals' in query('storage','poll').get('result',{}))
+        tap(48,40)
+        tap(680,380)
+        assert query('applications',{})['result']['items'][0]['id'] == app_id
+        tap(439,160)
+        tap(800,422)
+        until(lambda: app_id in query('preferences')['result']['startup'])
+        tap(800,422)
+        until(lambda: not query('preferences')['result']['startup'])
+        tap(114,468)
+        tap(458,187)
+        tap(458,415)
+        tap(440,164)
+        until(lambda: query('applications',{'type':'pdf'})['result']['items'][0]['selected'])
+        tap(114,116)
+        tap(405,378)
+        tap(756,191)
+        until(lambda: query('preferences')['result']['size'] == 'large')
+        tap(570,191)
+        until(lambda: query('preferences')['result']['size'] == 'standard')
+        tap(740,408)
+        until(lambda: state()['taskbar'] == 'follow')
+        tap(420,408)
+        until(lambda: state()['taskbar'] == 'fixed')
+        tap(114,186)
+        tap(435,110)
         tap(480,155)
         until(lambda: state()['active_theme'] == 'liuxia')
         tap(360,462)
@@ -103,10 +156,12 @@ def run(target, broker_binary):
         tap(792,393)
         until(lambda: not state()['fullscreen_convergence'])
         tap(114,468)
-        tap(800, 207 if "power_saver" in state()["controls"] else 135)
+        tap(445,260)
+        tap(800,135)
         until(lambda: not state()['snapshot_access'])
         assert not query('shell', 'rejected')['ok']
-        tap(114, 532)
+        tap(114,116)
+        tap(404,455)
         tap(567, 114)
         tap(564, 183)
         tap(750, 319)
@@ -146,7 +201,7 @@ def run(target, broker_binary):
         until(lambda: json.loads(command('state'))['peers'] == baseline['peers'])
         final = json.loads(command('state'))
         assert final['fds'] == baseline['fds']
-        print(json.dumps(dict(presets=len(state()['presets']), theme='liuxia', saved=True,
+        print(json.dumps(dict(system_readback=True, layout=True, apps=True, defaults=True, presets=len(state()['presets']), theme='liuxia', saved=True,
               skins_verified=4, saved_restore=True, skin='origami_sky_bird', fullscreen_convergence=False, snapshot_access=False,
               spatial_key_entry=True, credential_deleted=True, frontend_exited=True, wm_fd_delta=final['fds']-baseline['fds'],
               wm_peer_delta=final['peers']-baseline['peers'])))

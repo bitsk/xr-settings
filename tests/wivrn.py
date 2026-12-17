@@ -150,7 +150,7 @@ def exercise(target, broker_binary):
         tap(824, 536)
         tap(739, 168)
         until(lambda: state()['paired'] == [])
-        tap(758, 536)
+        tap(634, 536)
         tap(750, 112)
         until(lambda: not state()['connected'])
         assert state()['bitrate_bps'] is None

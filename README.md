@@ -5,6 +5,22 @@ The application launcher opens a declarative spatial settings panel. Its
 Closing the panel exits the process and releases its scene. The user service
 `xr-settingsd` in the generic `xr-lumen-session` package owns settings access.
 
+**我的设备** opens the installed release and storage summaries. **关于本机**
+separates XR release metadata, the base OS and the running Linux version.
+The broker reads the kernel and architecture from uname, memory from
+MemTotal and disk accounting from the home filesystem. Personal folders
+are measured on request. Hardware rows use the active display profile,
+including left and right viewports when reported. Unreported values stay
+unavailable. Component versions come from installed packages and the
+locked inputs embedded by the shell or standalone companion build.
+
+Search by Chinese title or pinyin. **空间布局** changes the size of new
+application windows and the live taskbar mode. **应用与权限** lists visible
+desktop applications. App details control startup in the XR session.
+Default handlers use GIO associations for the displayed content types.
+The XR window server reads the user’s `$XDG_CONFIG_HOME/xr/desktop.json`
+on login and reads the initial size when creating a top-level window.
+
 Open **知微助手** or run `xr-settings --zhiwei`. Choose a provider, cycle
 through its models and save for the current desktop session or as the
 default. The spatial keyboard enters a replacement API key. The panel
@@ -17,8 +33,8 @@ The appearance page shows the renderer's advertised Aether presets and stores
 the current theme under `$XDG_DATA_HOME/xr/themes`. The WM validates a saved
 theme again before restoring it. Four companion skins and fullscreen
 convergence apply to the live WM. Narrow-FOV safety retraction stays active.
-The device page probes NetworkManager, BlueZ, PipeWire, power profiles and
-session-owned passthrough controls, and displays observed horizontal FOV.
+Settings query NetworkManager, BlueZ, PipeWire, power profiles and
+session-owned passthrough controls, and display observed horizontal FOV.
 The current device control interface reports no writable optical IPD.
 The privacy page can disable snapshot requests and displays the last 64 gate
 events for this WM session. Entries contain only a sequence and decision.

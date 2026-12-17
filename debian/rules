@@ -10,7 +10,7 @@ override_dh_auto_build:
 	    -e 's|../xr-protocols/protocols|$(or $(XR_PROTOCOLS_DIR),/usr/share/cargo/registry/xr-protocols-1.0.0)|' \
 	    -e 's|../xr-spatial-kit|$(or $(XR_SPATIAL_KIT_DIR),/usr/share/cargo/registry/xr-spatial-kit-0.2.6)|' Cargo.toml > debian/build/Cargo.toml
 	cp Cargo.lock debian/build/
-	cargo build --release --offline --locked --manifest-path debian/build/Cargo.toml $(if $(XR_CARGO_TARGET),--target $(XR_CARGO_TARGET))
+	cargo $(if $(XR_CARGO_CONFIG),--config $(XR_CARGO_CONFIG)) build --release --offline --locked --manifest-path debian/build/Cargo.toml $(if $(XR_CARGO_TARGET),--target $(XR_CARGO_TARGET))
 override_dh_auto_install:
 	install -Dm755 $(CARGO_TARGET_DIR)/$(if $(XR_CARGO_TARGET),$(XR_CARGO_TARGET)/)release/xr-settings debian/xr-settings/usr/bin/xr-settings
 	install -d debian/xr-settings/usr/share/applications
