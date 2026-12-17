@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="14" viewBox="0 0 820 14">
+  <defs><linearGradient id="used"><stop stop-color="#235eca"/><stop offset="1" stop-color="#389fee"/></linearGradient></defs>
+  <rect width="820" height="14" rx="7" fill="url(#used)"/>
+</svg>

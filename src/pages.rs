@@ -459,10 +459,20 @@ impl Pages {
             && total > 0.
         {
             let w = WIDTH - 56.;
-            s.push(Widget::card("track", [28., 56., w, 14.], "tile.active").parent("storage-card"));
+            // A Card occludes its parent in a flattened Direct panel. The
+            // entire capacity summary, including the meter, is one button.
+            s.push(
+                Widget::icon(
+                    "track",
+                    [28., 56., w, 14.],
+                    "xr-settings-capacity-track",
+                    "text.primary",
+                )
+                .parent("storage-card"),
+            );
             if used > 0. {
                 s.push(
-                    Widget::card(
+                    Widget::icon(
                         "usage",
                         [
                             28.,
@@ -470,7 +480,8 @@ impl Pages {
                             (w as f64 * used / total).clamp(1., w as f64) as f32,
                             14.,
                         ],
-                        "slider.fill",
+                        "xr-settings-capacity-used",
+                        "text.primary",
                     )
                     .parent("storage-card"),
                 );
@@ -717,22 +728,15 @@ impl Pages {
                     let h = 98. * scale;
                     let rect = [(cell - w) * 0.5, 84. - h * 0.5, w, h];
                     s.push(
-                        Widget::card(
+                        Widget::icon(
                             &format!("size-{i}"),
                             rect,
                             if active {
-                                "button.primary"
+                                "xr-settings-preview-active"
                             } else {
-                                "tile.surface"
+                                "xr-settings-preview-neutral"
                             },
-                        )
-                        .parent(&id),
-                    );
-                    s.push(
-                        Widget::card(
-                            &format!("size-bar-{i}"),
-                            [rect[0] + 12., rect[1] + 12., w - 24., 8.],
-                            SHEET,
+                            "text.primary",
                         )
                         .parent(&id),
                     );
