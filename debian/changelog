@@ -1,3 +1,9 @@
+xr-settings (1.0.13) unstable; urgency=medium
+
+  * Configure Zhiwei channels, private API keys and managed DSH updates.
+
+ -- openKylin XR SIG <xr@lists.openkylin.top>  Thu, 17 Dec 2026 14:51:45 +0800
+
 xr-settings (1.0.12) unstable; urgency=medium
 
   * Keep settings pages and confirmation actions in a single task panel.

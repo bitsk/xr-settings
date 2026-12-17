@@ -8,6 +8,6 @@ Rules-Requires-Root: no
 
 Package: xr-settings
 Architecture: any
-Depends: ${misc:Depends}, ${shlibs:Depends}, xr-lumen-session
+Depends: ${misc:Depends}, ${shlibs:Depends}, xr-lumen-session (>= 0.3.42+lumen15), xr-shell (>= 0.3.28+lumen47)
 Description: On-demand declarative spatial settings applet
  Edits available session settings through the XR desktop and settings broker.

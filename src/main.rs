@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+mod zhiwei;
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 use std::{
@@ -9,13 +10,14 @@ use std::{
 use xr_component_ipc::{Client, SeqPacket};
 use xr_spatial_kit::{Action, InteractionState, Kind, Phase, PointerEvent, Scene, Widget};
 
-const TABS: [(&str, &str); 6] = [
+const TABS: [(&str, &str); 7] = [
     ("天象与外观", "xr-passthrough-symbolic"),
     ("手柄与输入", "xr-controllers-symbolic"),
     ("网络与蓝牙", "xr-bluetooth-symbolic"),
     ("声音与显示", "ukui-xr-audio"),
     ("灵犀跨端", "video-display"),
     ("隐私与系统", "security-high"),
+    ("知微助手", "ukui-xr-status-settings"),
 ];
 const PRESETS: [(&str, &str); 5] = [
     ("qingkong", "晴空"),
@@ -544,11 +546,17 @@ fn scene(
     phone_view: &str,
     message: &str,
     confirm: Option<&str>,
+    agent: &zhiwei::Zhiwei,
 ) -> Scene {
     use xr_spatial_kit::controls::{DISTANCE_M, icon_button, volume_slider};
     let size = [0.94, 0.62];
     let mut scene = Scene::new([880., 580.], size, [0., 1.55, -DISTANCE_M], "world_locked");
-    let navigation = route(tab, phone_view, confirm.is_some(), &state["bluetooth"]);
+    let navigation = route(
+        tab,
+        phone_view,
+        confirm.is_some() || agent.modal(),
+        &state["bluetooth"],
+    );
     let modal = navigation.modal;
     xr_spatial_kit::controls::panel(
         &mut scene,
@@ -558,7 +566,9 @@ fn scene(
         navigation,
     );
     if modal {
-        if confirm.is_some() {
+        if agent.modal() {
+            agent.render(&mut scene);
+        } else if confirm.is_some() {
             controller_page(&mut scene, state, confirm);
         } else {
             xr_spatial_kit::bluetooth::cards(
@@ -630,6 +640,7 @@ fn scene(
         }
     };
     match tab {
+        zhiwei::TAB => agent.render(&mut scene),
         0 => next = appearance(&mut scene, state, page),
         1 => {
             if page == 0 {
@@ -851,6 +862,8 @@ fn main() -> Result<()> {
     while let Some(arg) = args.next() {
         if arg == "--wm" {
             desktop = args.next().context("WM socket required")?.into();
+        } else if arg == "--zhiwei" {
+            initial_tab = zhiwei::TAB;
         } else if arg == "--phone" {
             initial_tab = 4;
         } else if arg == "--controllers" {
@@ -858,7 +871,9 @@ fn main() -> Result<()> {
         } else if arg == "--settings" {
             broker = args.next().context("broker socket required")?.into();
         } else {
-            bail!("usage: xr-settings [--wm SOCKET] [--settings SOCKET] [--controllers | --phone]");
+            bail!(
+                "usage: xr-settings [--wm SOCKET] [--settings SOCKET] [--controllers | --phone | --zhiwei]"
+            );
         }
     }
     let mut client = Client::connect_capabilities(
@@ -891,9 +906,27 @@ fn main() -> Result<()> {
     let mut nodes = BTreeMap::new();
     let (mut dirty, mut pending) = (true, false);
     let mut message = "";
+    let mut agent = zhiwei::Zhiwei::default();
+    if tab == zhiwei::TAB && agent.load(&broker).is_err() {
+        message = "读取知微设置失败";
+    }
     let mut confirmation: Option<(String, Value, std::time::Instant)> = None;
     let mut last_probe = std::time::Instant::now();
     loop {
+        if tab == zhiwei::TAB
+            && agent.busy()
+            && last_probe.elapsed() >= std::time::Duration::from_secs(1)
+        {
+            last_probe = std::time::Instant::now();
+            match agent.poll(&broker) {
+                Ok(changed) => dirty |= changed,
+                Err(_) => {
+                    message = "读取更新状态失败，请重新读取";
+                    agent = zhiwei::Zhiwei::default();
+                    dirty = true;
+                }
+            }
+        }
         if bluetooth.update(tab == 2)? {
             state["bluetooth"] = bluetooth.state.clone();
             dirty = true;
@@ -944,6 +977,7 @@ fn main() -> Result<()> {
                 phone_view,
                 message,
                 confirmation.as_ref().map(|c| c.0.as_str()),
+                &agent,
             );
             let (operations, new_nodes) = model.delta(&nodes);
             if operations.is_empty() {
@@ -963,7 +997,7 @@ fn main() -> Result<()> {
         }
         let Some(packet) = client.recv(if tab == 2 {
             100
-        } else if matches!(tab, 1 | 4) {
+        } else if matches!(tab, 1 | 4) || agent.busy() {
             500
         } else {
             -1
@@ -975,14 +1009,21 @@ fn main() -> Result<()> {
         let data = &packet.message["payload"];
         match packet.message["type"].as_str() {
             Some("ComponentCommand") if data["panel"] == "settings" => {
-                let active = route(tab, phone_view, confirmation.is_some(), &bluetooth.state);
+                let active = route(
+                    tab,
+                    phone_view,
+                    confirmation.is_some() || agent.modal(),
+                    &bluetooth.state,
+                );
                 if !active.accepts(data) {
                     continue;
                 }
                 match data["intent"].as_str() {
                     Some("hide") => break,
                     Some("back") => {
-                        if confirmation.is_some() {
+                        if agent.modal() {
+                            agent.cancel();
+                        } else if confirmation.is_some() {
                             confirmation = None;
                         } else if tab == 2 && active.modal {
                             bluetooth.cancel_prompt()?;
@@ -1017,6 +1058,9 @@ fn main() -> Result<()> {
             }
             Some("Error" | "SceneRejected") => bail!("desktop rejected settings scene"),
             Some("Cancel") => states.clear(),
+            Some("InputEvent") if tab == zhiwei::TAB && data["phase"] == "keyboard" => {
+                dirty |= agent.keyboard(data);
+            }
             Some("InputEvent") if !pending => {
                 let Some(id) = data["target_node_id"].as_str() else {
                     continue;
@@ -1063,6 +1107,13 @@ fn main() -> Result<()> {
                     _ => continue,
                 };
                 message = "";
+                if tab == zhiwei::TAB && (action.starts_with("z-") || action == "entry") {
+                    message = agent
+                        .action(&broker, &action)
+                        .unwrap_or("操作失败，请检查凭据或软件包服务");
+                    dirty = true;
+                    continue;
+                }
                 if let Some(op) = action.strip_prefix("bt:") {
                     bluetooth.action(op)?;
                     state["bluetooth"] = bluetooth.state.clone();
@@ -1160,6 +1211,15 @@ fn main() -> Result<()> {
                     _ if action.starts_with("tab:") => {
                         confirmation = None;
                         tab = action[4..].parse()?;
+                        agent = zhiwei::Zhiwei::default();
+                        if tab == zhiwei::TAB {
+                            if agent.load(&broker).is_err() {
+                                message = "读取知微设置失败";
+                            }
+                            page = 0;
+                            dirty = true;
+                            continue;
+                        }
                         if phone_view == "apps" {
                             phone_view = "home";
                         }

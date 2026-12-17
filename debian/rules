@@ -5,7 +5,7 @@ export RUSTFLAGS := $(RUSTFLAGS) --remap-path-prefix=$(CURDIR)=/usr/src/xr-setti
 	dh $@ --buildsystem=none
 override_dh_auto_build:
 	mkdir -p debian/build/src
-	ln -sf $(CURDIR)/src/main.rs debian/build/src/main.rs
+	ln -sf $(CURDIR)/src/*.rs debian/build/src/
 	sed -e 's|../xr-protocols/component-ipc|$(or $(XR_COMPONENT_IPC_DIR),/usr/share/cargo/registry/xr-component-ipc-1.0.0)|' \
 	    -e 's|../xr-protocols/protocols|$(or $(XR_PROTOCOLS_DIR),/usr/share/cargo/registry/xr-protocols-1.0.0)|' \
 	    -e 's|../xr-spatial-kit|$(or $(XR_SPATIAL_KIT_DIR),/usr/share/cargo/registry/xr-spatial-kit-0.2.6)|' Cargo.toml > debian/build/Cargo.toml

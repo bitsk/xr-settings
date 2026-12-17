@@ -5,6 +5,14 @@ The application launcher opens a declarative spatial settings panel. Its
 Closing the panel exits the process and releases its scene. The user service
 `xr-settingsd` in the generic `xr-lumen-session` package owns settings access.
 
+Open **知微助手** or run `xr-settings --zhiwei`. Choose a provider, cycle
+through its models and save for the current desktop session or as the
+default. The spatial keyboard enters a replacement API key. The panel
+shows its length only. An empty field preserves the stored key. Verify a
+saved key to fetch models. Re-read to discard unsaved edits. Deleting a
+key and installing a checked DSH update require separate confirmations.
+The debug console uses the same user service and also accepts model IDs.
+
 The appearance page shows the renderer's advertised Aether presets and stores
 the current theme under `$XDG_DATA_HOME/xr/themes`. The WM validates a saved
 theme again before restoring it. Four companion skins and fullscreen
