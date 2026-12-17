@@ -106,7 +106,11 @@ fn appearance(scene: &mut Scene, state: &Value, page: usize) -> bool {
         "天象",
         "text.primary",
     );
-    for (i, (id, title)) in presets.iter().skip(page * 4).take(4).enumerate() {
+    // The two rows share a pager but have different capacities. Keep the last
+    // populated row visible while the other row still has entries to show.
+    let preset_page = page.min(presets.len().saturating_sub(1) / 4);
+    let saved_page = page.min(saved.len().saturating_sub(1) / 2);
+    for (i, (id, title)) in presets.iter().skip(preset_page * 4).take(4).enumerate() {
         cover(
             scene,
             PANEL,
@@ -193,7 +197,7 @@ fn appearance(scene: &mut Scene, state: &Value, page: usize) -> bool {
             false,
         );
     }
-    for (i, id) in saved.iter().skip(page * 2).take(2).enumerate() {
+    for (i, id) in saved.iter().skip(saved_page * 2).take(2).enumerate() {
         let title = PRESETS
             .iter()
             .find(|(key, _)| Some(*key) == id.strip_prefix("aether."))
@@ -1454,6 +1458,19 @@ mod tests {
         assert!(!previous(4, &mut page, &mut view));
         assert!(route(0, 0, view, false, &Value::Null).path.is_empty());
         assert_eq!(route(1, 1, view, true, &Value::Null).path, ["tab-1-page-1"]);
+    }
+
+    #[test]
+    fn saved_themes_can_page_without_emptying_the_preset_row() {
+        let state = json!({
+            "presets": ["qingkong", "liuxia", "xingye"],
+            "saved": ["aether.liuxia", "aether.qingkong", "aether.xingye"],
+        });
+        let ui = scene(&state, 0, 1, "cloud", "", None, &Default::default());
+        let actions: Vec<_> = ui.widgets.iter().map(|w| w.action_id.as_str()).collect();
+        assert!(actions.contains(&"theme:qingkong"));
+        assert!(actions.contains(&"restore:aether.xingye"));
+        assert!(!actions.contains(&"restore:aether.liuxia"));
     }
 
     #[test]
