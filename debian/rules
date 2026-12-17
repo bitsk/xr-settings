@@ -17,6 +17,6 @@ override_dh_auto_install:
 	install -m644 share/xr-settings.desktop debian/xr-settings/usr/share/applications/
 	install -Dm644 share/xr-controller-settings.service debian/xr-settings/usr/lib/systemd/user/xr-controller-settings.service
 	install -d debian/xr-settings/usr/share/icons/hicolor/256x256/apps
-	install -m644 share/skins/*.png debian/xr-settings/usr/share/icons/hicolor/256x256/apps/
+	install -m644 share/skins/*.png share/skins/*.svg debian/xr-settings/usr/share/icons/hicolor/256x256/apps/
 override_dh_shlibdeps:
 	dh_shlibdeps $(if $(XR_CROSS_LIBDIR),-l$(XR_CROSS_LIBDIR)) -- $(if $(XR_CROSS_SHLIBS),-L$(XR_CROSS_SHLIBS))

@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-use super::{PANEL, label, request, toggle};
+use super::{
+    PANEL, label,
+    panel::{self, GAP, HALF, LEFT, SHEET, TOP, WIDTH},
+    request, toggle,
+};
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::path::Path;
@@ -21,13 +25,13 @@ pub const DEFAULTS: usize = 19;
 pub const CHOOSER: usize = 20;
 pub const SEARCH: usize = 21;
 pub const RAIL: [(usize, &str); 7] = [
-    (HOME, "ukui-xr-status-settings"),
-    (SPACE, "xr-passthrough-symbolic"),
-    (NETWORK, "xr-bluetooth-symbolic"),
-    (1, "xr-controllers-symbolic"),
-    (3, "ukui-xr-audio"),
-    (APPS, "security-high"),
-    (SYSTEM, "video-display"),
+    (HOME, "xr-settings-visor-symbolic"),
+    (SPACE, "xr-settings-windows-symbolic"),
+    (NETWORK, "xr-settings-network-symbolic"),
+    (1, "xr-settings-input-symbolic"),
+    (3, "xr-settings-audio-symbolic"),
+    (APPS, "xr-settings-apps-symbolic"),
+    (SYSTEM, "xr-settings-system-symbolic"),
 ];
 // Indexes 0 through 6 also serve the original deep links.
 pub const TITLES: [&str; 22] = [
@@ -135,20 +139,19 @@ fn pair(a: &Value, b: &Value) -> String {
         .collect::<Vec<_>>()
         .join(" ")
 }
-fn row(s: &mut Scene, i: usize, y: f32, title: &str, value: &str, action: Option<&str>) {
+fn row(s: &mut Scene, i: usize, y: f32, title: &str, value: &str, action: &str) {
     let id = format!("row-{i}");
-    let rect = [274., y, 578., 56.];
-    let bg = match action {
-        Some(a) => Widget::button(&id, rect, "", a, "dock.pill"),
-        None => Widget::card(&id, rect, "tile.surface"),
+    s.push(Widget::button(&id, [LEFT, y, WIDTH, 82.], "", action, SHEET).parent(PANEL));
+    let width = if value.is_empty() {
+        WIDTH - 90.
+    } else {
+        WIDTH - 310.
     };
-    s.push(bg.parent(PANEL));
-    let w = if value.is_empty() { 515. } else { 198. };
     s.push(
         Widget::text(
             &format!("{id}-title"),
-            [16., 0., w, 56.],
-            &short(title, if value.is_empty() { 42 } else { 16 }),
+            [28., 0., width, 82.],
+            title,
             "text.primary",
         )
         .parent(&id),
@@ -157,37 +160,45 @@ fn row(s: &mut Scene, i: usize, y: f32, title: &str, value: &str, action: Option
         s.push(
             Widget::text(
                 &format!("{id}-value"),
-                [220., 0., 324., 56.],
-                &short(value, 28),
-                "text.secondary",
+                [WIDTH - 260., 0., 200., 82.],
+                value,
+                "taskbar.caption",
             )
             .parent(&id),
         );
     }
-    if action.is_some() {
-        s.push(
-            Widget::text(
-                &format!("{id}-arrow"),
-                [546., 0., 30., 56.],
-                "›",
-                "text.primary",
-            )
-            .parent(&id),
-        );
-    }
+    panel::arrow(s, &id, WIDTH, 82.);
 }
+
 fn link(s: &mut Scene, i: usize, id: usize, subtitle: &str) {
-    row(
+    let badge = match id {
+        LAYOUT | 0 => "windows",
+        6 => "assistant",
+        2 | 4 => "phone",
+        ABOUT => "visor",
+        STORAGE => "drive",
+        LIST => "apps",
+        _ => "layers",
+    };
+    panel::item(
         s,
-        i,
-        86. + i as f32 * 74.,
+        &format!("row-{i}"),
+        [LEFT, TOP + i as f32 * 122., WIDTH, 106.],
+        &format!("go:{id}"),
+        badge,
         TITLES[id],
         subtitle,
-        Some(&format!("go:{id}")),
     );
 }
+
 fn note(s: &mut Scene, y: f32, text: &str) {
-    label(s, "page-note", [280., y, 564., 46.], text, "text.secondary");
+    label(
+        s,
+        "page-note",
+        [LEFT, y, WIDTH, 46.],
+        text,
+        "text.secondary",
+    );
 }
 
 impl Pages {
@@ -346,122 +357,156 @@ impl Pages {
         let name = pair(&d["name"], &d["version"]);
         let base = pair(&d["distribution"], &d["distribution_version"]);
         s.push(
-            Widget::button(
-                "system-card",
-                [274., 80., 578., 148.],
-                "",
-                "go:12",
-                "dock.pill",
-            )
-            .parent(PANEL),
+            Widget::button("system-card", [LEFT, TOP, WIDTH, 184.], "", "go:12", SHEET)
+                .parent(PANEL),
         );
-        for (id, y, title, style) in [
+        s.push(
+            Widget::icon(
+                "headset",
+                [WIDTH - 476., 0., 476., 184.],
+                "xr-settings-visor",
+                "text.primary",
+            )
+            .parent("system-card"),
+        );
+        for (id, y, height, title, style) in [
             (
                 "release",
-                6.,
+                12.,
+                54.,
                 if name.is_empty() {
                     "关于本机".into()
                 } else {
                     name
                 },
-                "taskbar.heading",
+                "taskbar.clock",
             ),
             (
                 "codename",
-                52.,
-                [d["codename"].as_str(), Some(base.as_str())]
-                    .into_iter()
-                    .flatten()
-                    .filter(|s| !s.is_empty())
-                    .collect::<Vec<_>>()
-                    .join("  ·  "),
-                "text.secondary",
+                67.,
+                34.,
+                fact(&d["codename"]).to_owned(),
+                "taskbar.heading",
             ),
             (
                 "kernel",
-                96.,
-                format!("Linux 内核   {}", fact(&d["kernel"])),
-                "text.primary",
+                104.,
+                32.,
+                [
+                    Some(base),
+                    d["kernel"].as_str().map(|v| format!("Linux {v}")),
+                ]
+                .into_iter()
+                .flatten()
+                .filter(|s| !s.is_empty())
+                .collect::<Vec<_>>()
+                .join("     "),
+                "taskbar.caption",
+            ),
+            (
+                "more",
+                140.,
+                32.,
+                "关于本机与组件版本   ↗".into(),
+                "taskbar.caption",
             ),
         ] {
             s.push(
-                Widget::text(id, [20., y, 532., 44.], &short(&title, 42), style)
+                Widget::text(id, [30., y, WIDTH - 354., height], &title, style)
                     .parent("system-card"),
             );
         }
-        s.push(
-            Widget::text("more", [536., 46., 32., 52.], "›", "text.primary").parent("system-card"),
-        );
         let fs = &d["storage"];
         s.push(
             Widget::button(
                 "storage-card",
-                [274., 240., 578., 92.],
+                [LEFT, 300., WIDTH, 120.],
                 "",
                 "go:16",
-                "dock.pill",
+                SHEET,
             )
             .parent(PANEL),
         );
+        s.push(
+            Widget::text(
+                "storage-title",
+                [28., 10., 248., 40.],
+                "存储空间",
+                "taskbar.heading",
+            )
+            .parent("storage-card"),
+        );
         let summary = if fs.is_object() {
             format!(
-                "存储空间     已用 {}  /  {}",
+                "已用 {}  /  {}",
                 capacity(&fs["used"]),
                 capacity(&fs["total"])
             )
         } else {
-            "存储空间     未提供".into()
+            "未提供".into()
         };
         s.push(
             Widget::text(
-                "storage-title",
-                [18., 6., 536., 48.],
+                "storage-usage",
+                [WIDTH - 382., 10., 324., 40.],
                 &summary,
-                "text.primary",
+                "taskbar.status",
             )
             .parent("storage-card"),
         );
+        panel::arrow(s, "storage-card", WIDTH, 60.);
         if let (Some(used), Some(total)) = (fs["used"].as_f64(), fs["total"].as_f64())
             && total > 0.
         {
-            s.push(
-                Widget::card("track", [20., 62., 538., 10.], "tile.surface").parent("storage-card"),
-            );
+            let w = WIDTH - 56.;
+            s.push(Widget::card("track", [28., 56., w, 14.], "tile.active").parent("storage-card"));
             if used > 0. {
                 s.push(
                     Widget::card(
                         "usage",
-                        [20., 62., (538. * used / total).clamp(1., 538.) as f32, 10.],
-                        "dock.pill-on",
+                        [
+                            28.,
+                            56.,
+                            (w as f64 * used / total).clamp(1., w as f64) as f32,
+                            14.,
+                        ],
+                        "slider.fill",
                     )
                     .parent("storage-card"),
                 );
             }
+            s.push(
+                Widget::text(
+                    "available",
+                    [28., 76., w, 34.],
+                    &format!("可用 {}", capacity(&fs["available"])),
+                    "taskbar.caption",
+                )
+                .parent("storage-card"),
+            );
         }
-        for (i, (dest, icon)) in [
-            (LAYOUT, "video-display"),
-            (LIST, "security-high"),
-            (6, "ukui-xr-status-settings"),
-            (4, "xr-bluetooth-symbolic"),
+        for (i, (dest, icon, sub)) in [
+            (LAYOUT, "windows", "窗口大小与任务栏"),
+            (LIST, "apps", "应用详情与登录时启动"),
+            (6, "assistant", "模型与偏好"),
+            (4, "phone", "手机互联与远程安卓"),
         ]
-        .iter()
+        .into_iter()
         .enumerate()
         {
-            s.push(
-                Widget::button(
-                    &format!("shortcut-{i}"),
-                    [
-                        274. + (i % 2) as f32 * 296.,
-                        348. + (i / 2) as f32 * 78.,
-                        282.,
-                        66.,
-                    ],
-                    TITLES[*dest],
-                    &format!("go:{dest}"),
-                    "dock.pill",
-                )
-                .with_icon(icon)
-                .parent(PANEL),
+            panel::item(
+                s,
+                &format!("shortcut-{i}"),
+                [
+                    LEFT + (i % 2) as f32 * (HALF + GAP),
+                    436. + (i / 2) as f32 * 122.,
+                    HALF,
+                    106.,
+                ],
+                &format!("go:{dest}"),
+                icon,
+                TITLES[dest],
+                sub,
             );
         }
     }
@@ -476,7 +521,7 @@ impl Pages {
                     label(
                         s,
                         "light",
-                        [280., 244., 300., 54.],
+                        [LEFT, 354., 480., 70.],
                         &format!("屏幕亮度   {level}%"),
                         "text.primary",
                     );
@@ -491,7 +536,7 @@ impl Pages {
                             s,
                             PANEL,
                             &format!("light-{i}"),
-                            [608. + i as f32 * 124., 244., 116., 56.],
+                            [828. + i as f32 * 204., 354., 188., 70.],
                             name,
                             &format!("light:{value}"),
                             false,
@@ -500,14 +545,14 @@ impl Pages {
                 }
                 toggle(
                     s,
-                    318.,
+                    442.,
                     "实景透视",
                     "passthrough",
                     &state["controls"]["passthrough"],
                 );
                 toggle(
                     s,
-                    392.,
+                    530.,
                     "双敲透视",
                     "double_tap",
                     &state["controls"]["double_tap"],
@@ -528,35 +573,61 @@ impl Pages {
                 link(s, 2, 6, "模型与助手设置");
                 toggle(
                     s,
-                    308.,
+                    466.,
                     "节能模式",
                     "power_saver",
                     &state["controls"]["power_saver"],
                 );
             }
             ABOUT => {
-                row(s, 0, 78., "系统", fact(&info["name"]), None);
-                row(s, 1, 138., "系统版本", fact(&info["version"]), None);
-                row(s, 2, 198., "版本代号", fact(&info["codename"]), None);
                 let base = pair(&info["distribution"], &info["distribution_version"]);
-                row(
+                let kernel = info["kernel"].as_str().map(|v| format!("Linux {v}"));
+                panel::facts(
                     s,
-                    3,
-                    258.,
-                    "基础发行版",
-                    if base.is_empty() { "未提供" } else { &base },
-                    None,
+                    TOP,
+                    60.,
+                    [
+                        ("系统名称", fact(&info["name"])),
+                        ("系统版本", fact(&info["version"])),
+                        ("版本代号", fact(&info["codename"])),
+                        ("基础发行版", if base.is_empty() { "未提供" } else { &base }),
+                        ("内核版本", kernel.as_deref().unwrap_or("未提供")),
+                    ]
+                    .into_iter(),
                 );
-                row(s, 4, 318., "Linux 内核", fact(&info["kernel"]), None);
-                for (i, dest) in [VERSIONS, HARDWARE].iter().enumerate() {
-                    pill(
+                let hardware = [
+                    info["arch"].as_str().map(str::to_owned),
+                    info["memory"]
+                        .as_u64()
+                        .map(|_| format!("{} 运行内存", capacity(&info["memory"]))),
+                ]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join("  ·  ");
+                for (i, (dest, badge, caption)) in [
+                    (VERSIONS, "layers", "空间桌面与系统服务"),
+                    (
+                        HARDWARE,
+                        "visor",
+                        if hardware.is_empty() {
+                            "架构、内存与显示"
+                        } else {
+                            &hardware
+                        },
+                    ),
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    panel::item(
                         s,
-                        PANEL,
                         &format!("about-{dest}"),
-                        [274. + (i as f32) * 296., 400., 282., 68.],
-                        TITLES[*dest],
+                        [LEFT, 432. + i as f32 * 112., WIDTH, 96.],
                         &format!("go:{dest}"),
-                        false,
+                        badge,
+                        TITLES[dest],
+                        caption,
                     );
                 }
             }
@@ -573,19 +644,15 @@ impl Pages {
                         .filter(|v| *v > 0.)
                         .map_or("未提供".into(), |n| format!("{n:.1}{unit}"))
                 };
-                for (i, (name, value)) in [
+                let specs = [
                     ("系统架构", fact(&info["arch"]).to_owned()),
                     ("系统可用总内存", capacity(&info["memory"])),
                     ("左眼视口", viewport(0)),
                     ("右眼视口", viewport(1)),
                     ("显示刷新率", metric("refresh_rate_hz", " Hz")),
                     ("水平视场角", metric("fov_horizontal_deg", "°")),
-                ]
-                .iter()
-                .enumerate()
-                {
-                    row(s, i, 82. + i as f32 * 68., name, value, None);
-                }
+                ];
+                panel::facts(s, TOP, 86., specs.iter().map(|(k, v)| (*k, v.as_str())));
             }
             VERSIONS => {
                 let mut groups = ["desktop", "services"].into_iter().filter_map(|k| {
@@ -598,7 +665,7 @@ impl Pages {
                     label(
                         s,
                         "group",
-                        [280., 72., 550., 40.],
+                        [LEFT, TOP, WIDTH, 40.],
                         if key == "desktop" {
                             "空间桌面"
                         } else {
@@ -606,16 +673,12 @@ impl Pages {
                         },
                         "taskbar.heading",
                     );
-                    for (i, item) in items.iter().enumerate() {
-                        row(
-                            s,
-                            i,
-                            118. + i as f32 * 62.,
-                            fact(&item[0]),
-                            fact(&item[1]),
-                            None,
-                        );
-                    }
+                    panel::facts(
+                        s,
+                        152.,
+                        78.,
+                        items.iter().map(|v| (fact(&v[0]), fact(&v[1]))),
+                    );
                     return groups.next().is_some();
                 }
                 note(s, 100., "未读取到已安装组件的版本信息");
@@ -624,50 +687,61 @@ impl Pages {
                 label(
                     s,
                     "size-title",
-                    [280., 80., 555., 46.],
+                    [LEFT, TOP, WIDTH, 46.],
                     "新应用窗口的初始大小",
-                    "text.primary",
+                    "taskbar.heading",
                 );
+                let cell = (WIDTH - 2. * GAP) / 3.;
                 for (i, (value, text, scale)) in [
                     ("small", "小", 0.8),
                     ("standard", "标准", 1.),
                     ("large", "大", 1.2),
                 ]
-                .iter()
+                .into_iter()
                 .enumerate()
                 {
-                    let x = 274. + i as f32 * 196.;
-                    let active = self.preferences["size"] == *value;
+                    let x = LEFT + i as f32 * (cell + GAP);
+                    let active = self.preferences["size"] == value;
                     let id = format!("preview-{i}");
                     s.push(
                         Widget::button(
                             &id,
-                            [x, 138., 186., 156.],
+                            [x, 164., cell, 222.],
                             "",
                             &format!("size:{value}"),
-                            if active { "dock.pill-on" } else { "dock.pill" },
+                            if active { "tile.active" } else { SHEET },
                         )
                         .parent(PANEL),
                     );
+                    let w = 160. * scale;
+                    let h = 98. * scale;
+                    let rect = [(cell - w) * 0.5, 84. - h * 0.5, w, h];
                     s.push(
                         Widget::card(
                             &format!("size-{i}"),
-                            [
-                                93. - 56. * scale,
-                                58. - 32. * scale,
-                                112. * scale,
-                                64. * scale,
-                            ],
-                            "tile.surface",
+                            rect,
+                            if active {
+                                "button.primary"
+                            } else {
+                                "tile.surface"
+                            },
+                        )
+                        .parent(&id),
+                    );
+                    s.push(
+                        Widget::card(
+                            &format!("size-bar-{i}"),
+                            [rect[0] + 12., rect[1] + 12., w - 24., 8.],
+                            SHEET,
                         )
                         .parent(&id),
                     );
                     s.push(
                         Widget::text(
                             &format!("caption-{i}"),
-                            [70., 100., 90., 48.],
+                            [0., 162., cell, 44.],
                             text,
-                            "text.primary",
+                            "label.center",
                         )
                         .parent(&id),
                     );
@@ -676,22 +750,27 @@ impl Pages {
                     label(
                         s,
                         "bar-title",
-                        [280., 316., 550., 48.],
+                        [LEFT, 420., WIDTH, 48.],
                         "任务栏位置",
-                        "text.primary",
+                        "taskbar.heading",
                     );
                     for (i, (value, text)) in [("fixed", "固定在空间中"), ("follow", "跟随视线")]
-                        .iter()
+                        .into_iter()
                         .enumerate()
                     {
-                        pill(
-                            s,
-                            PANEL,
-                            &format!("mode-{i}"),
-                            [274. + i as f32 * 296., 380., 282., 62.],
-                            text,
-                            &format!("taskbar:{value}"),
-                            mode == *value,
+                        s.push(
+                            Widget::button(
+                                &format!("mode-{i}"),
+                                [LEFT + i as f32 * (HALF + GAP), 484., HALF, 80.],
+                                text,
+                                &format!("taskbar:{value}"),
+                                if mode == value {
+                                    "button.primary"
+                                } else {
+                                    SHEET
+                                },
+                            )
+                            .parent(PANEL),
                         );
                     }
                 }
@@ -700,7 +779,7 @@ impl Pages {
                 let fs = &info["storage"];
                 note(
                     s,
-                    80.,
+                    TOP,
                     &format!(
                         "主目录所在分区   可用 {}  /  {}",
                         capacity(&fs["available"]),
@@ -711,7 +790,7 @@ impl Pages {
                     label(
                         s,
                         "scanning",
-                        [280., 148., 560., 54.],
+                        [LEFT, 164., WIDTH, 70.],
                         "正在统计个人文件…",
                         "text.primary",
                     );
@@ -720,7 +799,7 @@ impl Pages {
                         s,
                         PANEL,
                         "scan",
-                        [274., 138., 578., 56.],
+                        [LEFT, 164., WIDTH, 70.],
                         if self.storage.is_null() {
                             "统计个人文件"
                         } else {
@@ -734,23 +813,28 @@ impl Pages {
                             label(
                                 s,
                                 "empty-folders",
-                                [280., 214., 560., 48.],
+                                [LEFT, 264., WIDTH, 56.],
                                 "没有已配置的个人文件夹",
                                 "text.secondary",
                             );
                         }
-                        for (i, (name, v)) in [
-                            ("DOWNLOAD", "下载"),
-                            ("MUSIC", "音乐"),
-                            ("PICTURES", "图片"),
-                            ("VIDEOS", "视频"),
-                            ("DOCUMENTS", "文档"),
-                        ]
-                        .into_iter()
-                        .filter_map(|(k, n)| totals.get(k).map(|v| (n, v)))
-                        .enumerate()
-                        {
-                            row(s, i, 204. + i as f32 * 60., name, &capacity(v), None);
+                        if !totals.is_empty() {
+                            let folders: Vec<_> = [
+                                ("DOWNLOAD", "下载"),
+                                ("MUSIC", "音乐"),
+                                ("PICTURES", "图片"),
+                                ("VIDEOS", "视频"),
+                                ("DOCUMENTS", "文档"),
+                            ]
+                            .into_iter()
+                            .filter_map(|(key, name)| totals.get(key).map(|v| (name, capacity(v))))
+                            .collect();
+                            panel::facts(
+                                s,
+                                264.,
+                                70.,
+                                folders.iter().map(|(k, v)| (*k, v.as_str())),
+                            );
                         }
                     }
                 }
@@ -769,12 +853,12 @@ impl Pages {
                         short(self.catalog["default"].as_str().unwrap_or("未设置"), 20)
                     )
                 };
-                note(s, 76., &summary);
+                note(s, TOP, &summary);
                 if self.catalog["count"] == 0 {
                     label(
                         s,
                         "empty-apps",
-                        [280., 158., 540., 54.],
+                        [LEFT, 170., WIDTH, 60.],
                         "没有可用的应用",
                         "text.secondary",
                     );
@@ -795,10 +879,10 @@ impl Pages {
                     row(
                         s,
                         i,
-                        136. + i as f32 * 72.,
+                        156. + i as f32 * 98.,
                         fact(&app["name"]),
                         status,
-                        Some(&format!("app:{i}")),
+                        &format!("app:{i}"),
                     );
                 }
                 return self.catalog["count"]
@@ -807,39 +891,42 @@ impl Pages {
             }
             DETAIL => {
                 let app = &self.selected;
-                row(s, 0, 86., fact(&app["name"]), "", None);
+                label(
+                    s,
+                    "app-title",
+                    [LEFT, TOP, WIDTH, 54.],
+                    fact(&app["name"]),
+                    "text.primary",
+                );
+                let mut rows = Vec::new();
                 if let Some(origin) = app["origin"].as_str() {
-                    row(
-                        s,
-                        1,
-                        160.,
+                    rows.push((
                         "安装来源",
                         if origin == "user" {
                             "当前用户"
                         } else {
                             "系统软件包"
-                        },
-                        None,
-                    );
+                        }
+                        .to_owned(),
+                    ));
                 }
-                if app["version"].is_string() {
-                    row(s, 2, 234., "软件包版本", fact(&app["version"]), None);
+                if let Some(version) = app["version"].as_str() {
+                    rows.push(("软件包版本", version.to_owned()));
                 }
                 if app["size"].is_number() {
-                    row(s, 3, 308., "软件包占用", &capacity(&app["size"]), None);
+                    rows.push(("软件包占用", capacity(&app["size"])));
                 }
-                toggle(s, 396., "登录空间桌面时启动", "startup", &app["start"]);
+                let y = if rows.is_empty() {
+                    170.
+                } else {
+                    panel::facts(s, 170., 84., rows.iter().map(|(k, v)| (*k, v.as_str())));
+                    206. + 84. * rows.len() as f32
+                };
+                toggle(s, y, "登录空间桌面时启动", "startup", &app["start"]);
             }
             DEFAULTS => {
                 for (i, (_, name)) in TYPES.iter().enumerate() {
-                    row(
-                        s,
-                        i,
-                        86. + i as f32 * 76.,
-                        name,
-                        "",
-                        Some(&format!("mime:{i}")),
-                    );
+                    row(s, i, TOP + i as f32 * 102., name, "", &format!("mime:{i}"));
                 }
             }
             SEARCH => {
@@ -852,7 +939,7 @@ impl Pages {
                     s,
                     PANEL,
                     "entry",
-                    [274., 80., 436., 56.],
+                    [LEFT, TOP, 680., 64.],
                     &short(text, 32),
                     "entry",
                     true,
@@ -861,7 +948,7 @@ impl Pages {
                     s,
                     PANEL,
                     "clear-search",
-                    [720., 80., 132., 56.],
+                    [1040., TOP, 180., 64.],
                     "清空",
                     "clear-search",
                     false,
@@ -873,16 +960,16 @@ impl Pages {
                     .skip(page * 5)
                     .peekable();
                 if results.peek().is_none() {
-                    note(s, 164., "没有匹配的设置");
+                    note(s, 182., "没有匹配的设置");
                 }
                 for (i, (dest, _)) in results.by_ref().take(5).enumerate() {
                     row(
                         s,
                         i,
-                        150. + i as f32 * 70.,
+                        180. + i as f32 * 96.,
                         TITLES[*dest],
                         "",
-                        Some(&format!("go:{dest}")),
+                        &format!("go:{dest}"),
                     );
                 }
                 return results.next().is_some();

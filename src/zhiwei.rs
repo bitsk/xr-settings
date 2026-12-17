@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-use super::{PANEL, label, request};
+use super::{LEFT, PANEL, SHEET, WIDTH, label, request};
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::path::Path;
@@ -241,7 +241,7 @@ impl Zhiwei {
             controls::confirmation(
                 scene,
                 PANEL,
-                [104., 155., 672., 246.],
+                [224., 176., 800., 354.],
                 title,
                 &body,
                 ("z-cancel", "取消"),
@@ -256,7 +256,7 @@ impl Zhiwei {
                     rect,
                     text,
                     id,
-                    if on { "dock.pill-on" } else { "dock.pill" },
+                    if on { "button.primary" } else { SHEET },
                 )
                 .enabled(enabled)
                 .parent(PANEL),
@@ -265,7 +265,7 @@ impl Zhiwei {
         let Some(providers) = self.state["providers"].as_array() else {
             button(
                 "z-reset",
-                [274., 128., 578., 60.],
+                [LEFT, 130., WIDTH, 80.],
                 "知微设置不可用 · 重试",
                 false,
                 true,
@@ -275,7 +275,7 @@ impl Zhiwei {
         for (i, p) in providers.iter().enumerate() {
             button(
                 &format!("z-provider-{i}"),
-                [274. + i as f32 * 196., 86., 186., 56.],
+                [LEFT + i as f32 * 298., 100., 280., 72.],
                 p["name"].as_str().unwrap_or(""),
                 self.provider == i,
                 true,
@@ -283,7 +283,7 @@ impl Zhiwei {
         }
         button(
             "z-model",
-            [274., 154., 578., 56.],
+            [LEFT, 188., WIDTH, 72.],
             &format!(
                 "模型   {}    ›",
                 item["models"][self.model].as_str().unwrap_or("")
@@ -301,18 +301,18 @@ impl Zhiwei {
         } else {
             format!("••••••   已输入 {} 位", self.key.len())
         };
-        button("entry", [274., 222., 418., 56.], &key_text, false, true);
+        button("entry", [LEFT, 276., 578., 72.], &key_text, false, true);
         button(
             "z-clear",
-            [704., 222., 148., 56.],
+            [940., 276., 280., 72.],
             "删除密钥",
             false,
             configured,
         );
-        button("z-reset", [622., 14., 158., 56.], "重新读取", false, true);
+        button("z-reset", [888., 18., 252., 60.], "重新读取", false, true);
         button(
             "z-scope",
-            [274., 290., 186., 56.],
+            [LEFT, 364., 280., 72.],
             if self.session_only {
                 "本次会话"
             } else {
@@ -334,22 +334,22 @@ impl Zhiwei {
         };
         button(
             "z-probe",
-            [470., 290., 188., 56.],
+            [642., 364., 280., 72.],
             probe_text,
             false,
             configured && self.key.is_empty() && !self.busy(),
         );
-        button("z-save", [668., 290., 184., 56.], "保存配置", true, true);
+        button("z-save", [940., 364., 280., 72.], "保存配置", true, true);
         button(
             "z-check",
-            [274., 444., 278., 56.],
+            [LEFT, 564., 430., 72.],
             "检查更新",
             false,
             !self.busy(),
         );
         button(
             "z-install",
-            [564., 444., 288., 56.],
+            [790., 564., 430., 72.],
             "安装更新",
             false,
             runtime["status"] == "available",
@@ -371,7 +371,7 @@ impl Zhiwei {
         label(
             scene,
             "z-runtime",
-            [274., 354., 578., 42.],
+            [LEFT, 460., WIDTH, 44.],
             &format!(
                 "DSH 内核    {}",
                 runtime["current"].as_str().unwrap_or("未安装")
@@ -386,7 +386,7 @@ impl Zhiwei {
         label(
             scene,
             "z-progress",
-            [274., 396., 578., 40.],
+            [LEFT, 506., WIDTH, 44.],
             &format!("{status} {candidate}"),
             "text.secondary",
         );

@@ -5,6 +5,12 @@ The application launcher opens a declarative spatial settings panel. Its
 Closing the panel exits the process and releases its scene. The user service
 `xr-settingsd` in the generic `xr-lumen-session` package owns settings access.
 
+The panel requests a 1.34 × 0.79 m frame at 1.65 m with a 1248 × 736 logical
+canvas. HyperSpace fits the panel to the available field of view. Navigation
+and confirmation pages retain the same frame and controls. The tinted rail
+distinguishes the active section, grouped facts are read-only, and cards
+with chevrons open details. The visor is a generic illustration.
+
 **我的设备** opens the installed release and storage summaries. **关于本机**
 separates XR release metadata, the base OS and the running Linux version.
 The broker reads the kernel and architecture from uname, memory from

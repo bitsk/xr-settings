@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 mod pages;
+mod panel;
+use panel::{LEFT, LOGICAL, SHEET, SIZE_M, WIDTH};
 mod zhiwei;
 use anyhow::{Context, Result, bail, ensure};
 use pages::{HOME, LAYOUT, Pages, SEARCH, SPACE, STORAGE, SYSTEM};
@@ -50,24 +52,25 @@ fn toggle(scene: &mut Scene, y: f32, name: &str, action: &str, value: &Value) ->
         return false;
     };
     let id = format!("setting-{action}");
-    scene.push(Widget::card(&id, [274., y, 578., 56.], "tile.surface").parent(PANEL));
+    scene.push(Widget::card(&id, [LEFT, y, WIDTH, 76.], SHEET).parent(PANEL));
     scene.push(
         Widget::text(
             &format!("{id}-label"),
-            [16., 0., 420., 56.],
+            [24., 0., 644., 76.],
             name,
             "text.primary",
         )
         .parent(&id),
     );
-    xr_spatial_kit::controls::pill(
-        scene,
-        &id,
-        &format!("{id}-switch"),
-        [474., 2., 100., 52.],
-        if on { "已开启" } else { "已关闭" },
-        &format!("{action}:{}", !on),
-        on,
+    scene.push(
+        Widget::button(
+            &format!("{id}-switch"),
+            [WIDTH - 170., 6., 156., 64.],
+            if on { "已开启" } else { "已关闭" },
+            &format!("{action}:{}", !on),
+            if on { "button.primary" } else { "tile.active" },
+        )
+        .parent(&id),
     );
     true
 }
@@ -95,7 +98,7 @@ fn appearance(scene: &mut Scene, state: &Value, page: usize) -> bool {
     label(
         scene,
         "themes-title",
-        [274., 76., 570., 32.],
+        [LEFT, 96., WIDTH, 36.],
         "天象",
         "text.primary",
     );
@@ -107,7 +110,7 @@ fn appearance(scene: &mut Scene, state: &Value, page: usize) -> bool {
         cover(
             scene,
             PANEL,
-            [274. + i as f32 * 148., 116., 134., 88.],
+            [LEFT + i as f32 * 223., 142., 207., 122.],
             id,
             title,
             active == *id,
@@ -117,7 +120,7 @@ fn appearance(scene: &mut Scene, state: &Value, page: usize) -> bool {
     label(
         scene,
         "skins-title",
-        [274., 220., 570., 32.],
+        [LEFT, 276., WIDTH, 36.],
         "空间伴生体",
         "text.primary",
     );
@@ -127,7 +130,7 @@ fn appearance(scene: &mut Scene, state: &Value, page: usize) -> bool {
         scene.push(
             Widget::button(
                 &id,
-                [274. + i as f32 * 148., 262., 134., 88.],
+                [LEFT + i as f32 * 223., 322., 207., 122.],
                 "",
                 &format!("skin:{skin}"),
                 if selected {
@@ -142,9 +145,9 @@ fn appearance(scene: &mut Scene, state: &Value, page: usize) -> bool {
             Widget::icon(
                 &format!("{id}-art"),
                 if *skin == "light_only" {
-                    [35., 3., 64., 58.]
+                    [59., 4., 89., 80.]
                 } else {
-                    [3., 3., 128., 58.]
+                    [14., 4., 179., 80.]
                 },
                 &format!("xr-skin-{skin}"),
                 "tile.surface",
@@ -155,7 +158,7 @@ fn appearance(scene: &mut Scene, state: &Value, page: usize) -> bool {
             scene.push(
                 Widget::icon(
                     &format!("{id}-frame"),
-                    [0., 0., 134., 88.],
+                    [0., 0., 207., 122.],
                     "xr-cover-frame-symbolic",
                     "cover.selected",
                 )
@@ -165,7 +168,7 @@ fn appearance(scene: &mut Scene, state: &Value, page: usize) -> bool {
         scene.push(
             Widget::text(
                 &format!("{id}-name"),
-                [8., 61., 118., 24.],
+                [8., 86., 191., 32.],
                 title,
                 "label.center",
             )
@@ -174,7 +177,7 @@ fn appearance(scene: &mut Scene, state: &Value, page: usize) -> bool {
     }
     toggle(
         scene,
-        368.,
+        462.,
         "全屏观影时收起伴生体",
         "convergence",
         &state["fullscreen_convergence"],
@@ -184,7 +187,7 @@ fn appearance(scene: &mut Scene, state: &Value, page: usize) -> bool {
             scene,
             PANEL,
             "save",
-            [274., 438., 168., 52.],
+            [LEFT, 556., 282., 74.],
             "保存当前天象",
             "save",
             false,
@@ -199,7 +202,7 @@ fn appearance(scene: &mut Scene, state: &Value, page: usize) -> bool {
             scene,
             PANEL,
             &format!("restore-{i}"),
-            [454. + i as f32 * 200., 438., 188., 52.],
+            [642. + i as f32 * 297., 556., 281., 74.],
             &format!("恢复 · {title}"),
             &format!("restore:{id}"),
             false,
@@ -215,7 +218,7 @@ fn controller_page(s: &mut Scene, state: &Value, confirm: Option<&str>) {
             s,
             PANEL,
             "controller-status",
-            [274., 106., 570., 58.],
+            [LEFT, 120., WIDTH, 72.],
             "当前没有可管理的手柄",
         );
         return;
@@ -229,7 +232,7 @@ fn controller_page(s: &mut Scene, state: &Value, confirm: Option<&str>) {
         xr_spatial_kit::controls::confirmation(
             s,
             PANEL,
-            [80., 126., 720., 306.],
+            [224., 170., 800., 396.],
             &format!("解除{name}配对？"),
             "解除后需按手柄组合键重新配对。",
             ("cancel-forget", "保留配对"),
@@ -238,7 +241,7 @@ fn controller_page(s: &mut Scene, state: &Value, confirm: Option<&str>) {
         label(
             s,
             "forget-backup",
-            [80., 262., 720., 56.],
+            [224., 368., 800., 56.],
             "若这是最后一只手柄，请先确认可用手势或头显按键。",
             "text.secondary",
         );
@@ -248,15 +251,15 @@ fn controller_page(s: &mut Scene, state: &Value, confirm: Option<&str>) {
         .into_iter()
         .enumerate()
     {
-        let x = 274. + i as f32 * 294.;
+        let x = LEFT + i as f32 * (panel::HALF + panel::GAP);
         let h = &info["hands"][i];
         let id = format!("hand-{side}");
-        s.push(Widget::card(&id, [x, 90., 280., 230.], "tile.surface").parent(PANEL));
+        s.push(Widget::card(&id, [x, 100., panel::HALF, 302.], SHEET).parent(PANEL));
         let status = h["status"].as_str().unwrap_or("暂无读数");
         s.push(
             Widget::text(
                 &format!("{id}-title"),
-                [15., 8., 256., 42.],
+                [24., 12., 382., 46.],
                 &format!("{title} · {status}"),
                 "text.primary",
             )
@@ -275,18 +278,18 @@ fn controller_page(s: &mut Scene, state: &Value, confirm: Option<&str>) {
         s.push(
             Widget::text(
                 &format!("{id}-level"),
-                [16., 51., 248., 30.],
+                [24., 62., 382., 36.],
                 &power,
-                "taskbar.number",
+                "taskbar.status",
             )
             .parent(&id),
         );
-        let filled = level.unwrap_or(0) as f32 * 248. / 100.;
-        if filled < 248. {
+        let filled = level.unwrap_or(0) as f32 * 382. / 100.;
+        if filled < 382. {
             s.push(
                 Widget::card(
                     &format!("{id}-track"),
-                    [16. + filled, 88., 248. - filled, 10.],
+                    [24. + filled, 108., 382. - filled, 12.],
                     "dock.pill-on",
                 )
                 .parent(&id),
@@ -296,7 +299,7 @@ fn controller_page(s: &mut Scene, state: &Value, confirm: Option<&str>) {
             s.push(
                 Widget::card(
                     &format!("{id}-fill"),
-                    [16., 88., filled, 10.],
+                    [24., 108., filled, 12.],
                     "button.primary",
                 )
                 .parent(&id),
@@ -305,7 +308,7 @@ fn controller_page(s: &mut Scene, state: &Value, confirm: Option<&str>) {
         let paired = h["paired"].as_bool();
         let shared_pair = info["shared_pair"] == true;
         for (op, text, y, enabled) in [
-            ("vibrate", "测试轻振", 107., h["link"] == true),
+            ("vibrate", "测试轻振", 140., h["link"] == true),
             (
                 if paired == Some(true) {
                     "prepare_forget"
@@ -323,7 +326,7 @@ fn controller_page(s: &mut Scene, state: &Value, confirm: Option<&str>) {
                 } else {
                     "配对"
                 },
-                166.,
+                216.,
                 !shared_pair && paired.is_some() && h["searching"] != true,
             ),
         ] {
@@ -331,7 +334,7 @@ fn controller_page(s: &mut Scene, state: &Value, confirm: Option<&str>) {
             s.push(
                 Widget::button(
                     &format!("{id}-{op}"),
-                    [14., y, 252., 52.],
+                    [20., y, 390., 64.],
                     text,
                     &action,
                     "dock.pill",
@@ -345,14 +348,14 @@ fn controller_page(s: &mut Scene, state: &Value, confirm: Option<&str>) {
         label(
             s,
             "receiver-pair-info",
-            [274., 332., 578., 56.],
+            [LEFT, 420., WIDTH, 76.],
             "此接收器支持手动配对，保留已有绑定。",
             "text.secondary",
         );
     } else {
         toggle(
             s,
-            332.,
+            420.,
             "无手柄开机自动配对",
             "auto_pair",
             &info["auto_pair"],
@@ -372,7 +375,7 @@ fn controller_page(s: &mut Scene, state: &Value, confirm: Option<&str>) {
     s.push(
         Widget::button(
             "pair-both",
-            [274., 400., 578., 52.],
+            [LEFT, 512., WIDTH, 64.],
             if info["shared_pair"] == true {
                 "开始接收器配对"
             } else {
@@ -391,7 +394,7 @@ fn controller_page(s: &mut Scene, state: &Value, confirm: Option<&str>) {
         label(
             s,
             "search-guide",
-            [274., 455., 578., 48.],
+            [LEFT, 584., WIDTH, 48.],
             "左 Menu＋Y，右 Home＋B。长按至振动后松开。",
             "text.secondary",
         );
@@ -410,24 +413,24 @@ fn wireless_page(scene: &mut Scene, stream: &Value, page: usize) -> bool {
         label(
             scene,
             "paired-title",
-            [274., 84., 570., 48.],
+            [LEFT, 100., WIDTH, 56.],
             "已配对头显",
             "taskbar.heading",
         );
         for (i, headset) in paired.iter().skip((page - 1) * 4).take(4).enumerate() {
-            let y = 146. + i as f32 * 78.;
+            let y = 176. + i as f32 * 104.;
             if let (Some(name), Some(key)) = (headset["name"].as_str(), headset["key"].as_str()) {
                 label(
                     scene,
                     &format!("headset-{i}"),
-                    [274., y, 384., 56.],
+                    [LEFT, y, 570., 72.],
                     name,
                     "text.primary",
                 );
                 button(
                     scene,
                     &format!("revoke-{i}"),
-                    [670., y, 180., 56.],
+                    [940., y, 280., 72.],
                     "解除配对",
                     &format!("wivrn_revoke:{key}"),
                     false,
@@ -445,7 +448,7 @@ fn wireless_page(scene: &mut Scene, stream: &Value, page: usize) -> bool {
     label(
         scene,
         "stream-status",
-        [274., 84., 400., 56.],
+        [LEFT, 100., 550., 72.],
         &status,
         "taskbar.heading",
     );
@@ -453,7 +456,7 @@ fn wireless_page(scene: &mut Scene, stream: &Value, page: usize) -> bool {
         button(
             scene,
             "disconnect",
-            [680., 84., 170., 56.],
+            [940., 100., 280., 72.],
             "断开",
             "wivrn_disconnect",
             false,
@@ -464,14 +467,14 @@ fn wireless_page(scene: &mut Scene, stream: &Value, page: usize) -> bool {
     label(
         scene,
         "pair-status",
-        [274., 154., 360., 56.],
+        [LEFT, 196., 560., 72.],
         &format!("配对 PIN   {pin}"),
         "text.primary",
     );
     button(
         scene,
         "pair",
-        [650., 154., 200., 56.],
+        [940., 196., 280., 72.],
         if pairing {
             "取消配对"
         } else {
@@ -487,7 +490,7 @@ fn wireless_page(scene: &mut Scene, stream: &Value, page: usize) -> bool {
     label(
         scene,
         "codec-title",
-        [274., 226., 570., 44.],
+        [LEFT, 300., WIDTH, 50.],
         "视频编码 · 下次连接生效",
         "text.primary",
     );
@@ -495,7 +498,7 @@ fn wireless_page(scene: &mut Scene, stream: &Value, page: usize) -> bool {
         button(
             scene,
             &format!("codec-{codec}"),
-            [274. + 146. * i as f32, 280., 136., 56.],
+            [LEFT + 223. * i as f32, 364., 207., 72.],
             if *codec == "auto" { "自动" } else { codec },
             &format!("wivrn_codec:{codec}"),
             stream["codec"] == *codec,
@@ -505,14 +508,14 @@ fn wireless_page(scene: &mut Scene, stream: &Value, page: usize) -> bool {
         label(
             scene,
             "stream-rate",
-            [274., 360., 310., 56.],
+            [LEFT, 468., 500., 72.],
             &format!("码率   {:.1} Mb/s", rate as f64 / 1e6),
-            "taskbar.number",
+            "taskbar.status",
         );
         button(
             scene,
             "bitrate-settings",
-            [590., 360., 260., 56.],
+            [880., 468., 340., 72.],
             "在头显调整码率",
             "wivrn_bitrate_settings",
             false,
@@ -524,7 +527,7 @@ fn wireless_page(scene: &mut Scene, stream: &Value, page: usize) -> bool {
 fn phone_controls(scene: &mut Scene, state: &Value, page: usize, view: &str) -> bool {
     let button = |scene: &mut Scene, action: &str, x, y, w, label: &str| {
         let id = action.replace(':', "-");
-        scene.push(Widget::button(&id, [x, y, w, 52.], label, action, "dock.pill").parent(PANEL));
+        scene.push(Widget::button(&id, [x, y, w, 74.], label, action, SHEET).parent(PANEL));
     };
     if view == "apps" {
         if page == 0 {
@@ -533,7 +536,7 @@ fn phone_controls(scene: &mut Scene, state: &Value, page: usize, view: &str) -> 
         for (i, entry) in state["apps"].as_array().into_iter().flatten().enumerate() {
             toggle(
                 scene,
-                160. + i as f32 * 70.,
+                140. + i as f32 * 94.,
                 entry["label"].as_str().unwrap_or("应用"),
                 &format!("phone-app-{i}"),
                 &entry["visible"],
@@ -563,16 +566,16 @@ fn phone_controls(scene: &mut Scene, state: &Value, page: usize, view: &str) -> 
     label(
         scene,
         "phone-status",
-        [274., 84., 578., 50.],
+        [LEFT, 100., WIDTH, 68.],
         &line,
         "taskbar.heading",
     );
     button(
         scene,
         "phone:enable",
-        274.,
-        145.,
-        182.,
+        LEFT,
+        186.,
+        panel::HALF,
         if enabled {
             "关闭连接"
         } else {
@@ -584,9 +587,9 @@ fn phone_controls(scene: &mut Scene, state: &Value, page: usize, view: &str) -> 
         button(
             scene,
             if paired { "phone:unlink" } else { "phone:pair" },
-            470.,
-            145.,
-            182.,
+            790.,
+            186.,
+            panel::HALF,
             if paired {
                 "解除配对"
             } else {
@@ -595,13 +598,13 @@ fn phone_controls(scene: &mut Scene, state: &Value, page: usize, view: &str) -> 
         );
     }
     if linked {
-        button(scene, "phone:apps", 274., 215., 182., "应用显隐");
+        button(scene, "phone:apps", LEFT, 278., panel::HALF, "应用显隐");
         button(
             scene,
             "phone:notifications",
-            470.,
-            215.,
-            230.,
+            790.,
+            278.,
+            panel::HALF,
             if state["notice_sync"] == false {
                 "开启通知同步"
             } else {
@@ -611,7 +614,7 @@ fn phone_controls(scene: &mut Scene, state: &Value, page: usize, view: &str) -> 
         label(
             scene,
             "phone-mode",
-            [274., 290., 510., 46.],
+            [LEFT, 380., WIDTH, 64.],
             if state["multiscreen"] == true {
                 "多窗虚拟屏"
             } else {
@@ -626,7 +629,7 @@ fn phone_controls(scene: &mut Scene, state: &Value, page: usize, view: &str) -> 
         scene.push(
             Widget::icon(
                 "phone-pair-qr",
-                [274., 216., 190., 190.],
+                [LEFT, 292., 278., 278.],
                 &format!("lumen-pair-{code}"),
                 "text.primary",
             )
@@ -635,7 +638,7 @@ fn phone_controls(scene: &mut Scene, state: &Value, page: usize, view: &str) -> 
         label(
             scene,
             "phone-code",
-            [494., 265., 310., 68.],
+            [666., 362., 510., 80.],
             code,
             "taskbar.heading",
         );
@@ -720,9 +723,8 @@ fn scene(
     agent: &zhiwei::Zhiwei,
     pages: &Pages,
 ) -> Scene {
-    use xr_spatial_kit::controls::{DISTANCE_M, icon_button, volume_slider};
-    let size = [0.94, 0.62];
-    let mut scene = Scene::new([880., 580.], size, [0., 1.55, -DISTANCE_M], "world_locked");
+    use xr_spatial_kit::controls::{DISTANCE_M, volume_slider};
+    let mut scene = Scene::new(LOGICAL, SIZE_M, [0., 1.55, -DISTANCE_M], "world_locked");
     let navigation = navigation(
         tab,
         page,
@@ -735,7 +737,7 @@ fn scene(
     let nested = !navigation.path.is_empty();
     xr_spatial_kit::controls::panel(
         &mut scene,
-        Widget::horizon_panel(PANEL, [880., 580.], size, -12., 5., DISTANCE_M),
+        Widget::horizon_panel(PANEL, LOGICAL, SIZE_M, -12., 5., DISTANCE_M),
         "settings",
         "background",
         navigation,
@@ -749,27 +751,25 @@ fn scene(
             xr_spatial_kit::bluetooth::cards(
                 &mut scene,
                 PANEL,
-                [70., 80., 740., 420.],
+                [200., 100., 848., 536.],
                 &state["bluetooth"],
             );
         }
         return scene;
     }
-    label(
+    let title = |n: usize| {
+        if n == 1 && (state["wivrn"].is_object() || pages.wireless()) {
+            "WiVRn 无线串流"
+        } else {
+            pages::TITLES[n]
+        }
+    };
+    panel::header(
         &mut scene,
-        "settings-title",
-        [if nested { 104. } else { 28. }, 16., 170., 52.],
-        "空间设置",
-        "text.primary",
-    );
-    icon_button(
-        &mut scene,
-        PANEL,
-        "close",
-        [800., 16., 52., 52.],
-        "ukui-xr-close",
-        "close",
-        true,
+        nested,
+        title(tab),
+        !matches!(tab, 4 | zhiwei::TAB | SEARCH)
+            && !pages.history.iter().any(|(id, _)| *id == SEARCH),
     );
     if nested && !(tab == 4 && phone_view == "apps" && page == 0) {
         let action = if tab == 2 && state["bluetooth"]["page"].as_u64().unwrap_or(0) > 0 {
@@ -779,57 +779,30 @@ fn scene(
         };
         xr_spatial_kit::controls::back(&mut scene, PANEL, "settings-back", action, [24., 12.]);
     }
-    let title = |n: usize| {
-        if n == 1 && (state["wivrn"].is_object() || pages.wireless()) {
-            "WiVRn 无线串流"
-        } else {
-            pages::TITLES[n]
-        }
-    };
     for (i, &(dest, icon)) in pages::RAIL.iter().enumerate() {
         scene.push(
             Widget::button(
                 &format!("tab-{dest}"),
-                [28., 88. + i as f32 * 70., 224., 56.],
+                [24., 100. + i as f32 * 86., 276., 70.],
                 title(dest),
                 &format!("tab:{dest}"),
                 if pages.group(tab) == dest {
-                    "dock.pill-on"
+                    "button.primary"
                 } else {
-                    "dock.pill"
+                    "app.cell"
                 },
             )
             .with_icon(icon)
             .parent(PANEL),
         );
     }
-    label(
-        &mut scene,
-        "page-title",
-        [274., 16., 305., 52.],
-        title(tab),
-        "text.primary",
-    );
-    if !matches!(tab, 4 | zhiwei::TAB | SEARCH)
-        && !pages.history.iter().any(|(id, _)| *id == SEARCH)
-    {
-        xr_spatial_kit::controls::pill(
-            &mut scene,
-            PANEL,
-            "search",
-            [600., 16., 180., 52.],
-            "搜索设置",
-            "search",
-            false,
-        );
-    }
     let mut next = false;
-    let mut y = 102.;
+    let mut y = 100.;
     let controls = &state["controls"];
     let mut switches = |scene: &mut Scene, items: &[(&str, &str)]| {
         for (id, name) in items {
             if toggle(scene, y, name, id, &controls[id]) {
-                y += 72.;
+                y += 94.;
             }
         }
     };
@@ -852,27 +825,27 @@ fn scene(
             }
         }
         2 => {
-            toggle(&mut scene, 76., "无线网络", "wifi", &controls["wifi"]);
+            toggle(&mut scene, 100., "无线网络", "wifi", &controls["wifi"]);
             // Failed Wi-Fi changes share the status row with Bluetooth.
             let mut bt = state["bluetooth"].clone();
             if !message.is_empty() {
                 bt["error"] = json!(message);
             }
-            xr_spatial_kit::bluetooth::cards(&mut scene, PANEL, [274., 154., 580., 398.], &bt);
+            xr_spatial_kit::bluetooth::cards(&mut scene, PANEL, [LEFT, 194., WIDTH, 514.], &bt);
         }
         3 => {
             if state["levels"]["volume"].is_number() {
                 label(
                     &mut scene,
                     "volume-heading",
-                    [274., 88., 578., 36.],
+                    [LEFT, 106., WIDTH, 46.],
                     "扬声器音量",
                     "text.primary",
                 );
                 volume_slider(
                     &mut scene,
                     PANEL,
-                    [274., 134., 578., 56.],
+                    [LEFT, 170., WIDTH, 64.],
                     state["levels"]["volume"].as_f64(),
                     controls["mute"].as_bool(),
                 );
@@ -880,7 +853,7 @@ fn scene(
                 label(
                     &mut scene,
                     "no-audio",
-                    [274., 88., 578., 48.],
+                    [LEFT, 110., WIDTH, 62.],
                     "当前没有可调节的音频输出",
                     "text.secondary",
                 );
@@ -889,7 +862,7 @@ fn scene(
                 &mut scene,
                 PANEL,
                 "phone-notices",
-                [274., 240., 578., 60.],
+                [LEFT, 280., WIDTH, 76.],
                 "手机通知同步",
                 "go:4",
                 false,
@@ -899,7 +872,7 @@ fn scene(
             scene.push(
                 Widget::button(
                     "cloud-tab",
-                    [580., 16., 200., 52.],
+                    [888., 18., 252., 60.],
                     "远程安卓",
                     "phone:cloud",
                     "dock.pill",
@@ -912,7 +885,7 @@ fn scene(
             scene.push(
                 Widget::button(
                     "phone-tab",
-                    [580., 16., 200., 52.],
+                    [888., 18., 252., 60.],
                     "手机互联",
                     "phone:home",
                     "dock.pill",
@@ -928,14 +901,14 @@ fn scene(
             label(
                 &mut scene,
                 "android-status",
-                [274., 84., 578., 48.],
+                [LEFT, 100., WIDTH, 60.],
                 &format!("远程安卓 · {status}"),
                 "taskbar.heading",
             );
             if remote["state"].is_string() {
                 toggle(
                     &mut scene,
-                    143.,
+                    170.,
                     "连接远程安卓",
                     "remote_android",
                     &json!(remote["state"] == "active"),
@@ -946,7 +919,7 @@ fn scene(
                 label(
                     &mut scene,
                     "android-apps",
-                    [274., 218., 578., 42.],
+                    [LEFT, 256., WIDTH, 42.],
                     &format!(
                         "已同步 {} 个应用 · 新通知 {} 条",
                         remote["count"].as_u64().unwrap_or(0),
@@ -958,7 +931,7 @@ fn scene(
                     if let Some(name) = app["label"].as_str() {
                         toggle(
                             &mut scene,
-                            261. + i as f32 * 60.,
+                            306. + i as f32 * 84.,
                             name,
                             &format!("android-entry-{i}"),
                             &app["visible"],
@@ -978,11 +951,11 @@ fn scene(
                 "snapshot_access",
                 &state["snapshot_access"],
             );
-            y += 72.;
+            y += 94.;
             label(
                 &mut scene,
                 "audit-title",
-                [274., y, 578., 40.],
+                [LEFT, y, WIDTH, 48.],
                 "快照记录 · 每次访问均需手柄确认",
                 "text.primary",
             );
@@ -1004,7 +977,7 @@ fn scene(
                 label(
                     &mut scene,
                     &format!("audit-{i}"),
-                    [274., y + 46. + i as f32 * 44., 578., 40.],
+                    [LEFT, y + 64. + i as f32 * 68., WIDTH, 56.],
                     &format!("#{}  {outcome}", event[0]),
                     "text.secondary",
                 );
@@ -1018,7 +991,7 @@ fn scene(
         xr_spatial_kit::page::pager(
             &mut scene,
             PANEL,
-            [604., 506., 248., 60.],
+            [932., 652., 288., 64.],
             page,
             next,
             true,
@@ -1030,7 +1003,7 @@ fn scene(
             &mut scene,
             PANEL,
             "message",
-            [274., 508., if paging { 316. } else { 578. }, 52.],
+            [LEFT, 656., if paging { 570. } else { WIDTH }, 54.],
             message,
         );
     }
@@ -1634,12 +1607,7 @@ mod tests {
             ("apps", "phone:home"),
             ("home", "phone:notifications"),
         ] {
-            let mut scene = Scene::new(
-                [880., 580.],
-                [0.94, 0.62],
-                [0., 1.55, -1.65],
-                "world_locked",
-            );
+            let mut scene = Scene::new(LOGICAL, SIZE_M, [0., 1.55, -1.65], "world_locked");
             phone_controls(&mut scene, &state, 0, view);
             assert!(
                 scene

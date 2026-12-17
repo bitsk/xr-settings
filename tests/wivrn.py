@@ -120,41 +120,41 @@ def exercise(target, broker_binary):
             return any(c.get('endpoint') == 'xr-settings' and c.get('node_count', 0) > 0
                        for c in json.loads(packet)['payload']['components'])
         until(panel)
-        def tap(x, y):
+        def tap(target_id):
             assert ui.poll() is None
-            wm.stdin.write(f'tap :background {x} {y}\n')
+            wm.stdin.write(f'click :{target_id}\n')
             wm.stdin.flush()
             wait_reply('ok')
             time.sleep(.18)
         def state():
             return query('wivrn')['result']
-        tap(739, 180)
+        tap('pair')
         until(lambda: state()['pin'] == '123456')
-        tap(739, 180)
+        tap('pair')
         until(lambda: state()['pin'] is None)
-        tap(620, 309)
+        tap('codec-h265')
         until(lambda: state()['codec'] == 'h265')
         actual = dbus.Interface(dbus.SessionBus().get_object(SERVICE, OBJECT), PROPS)
         config = json.loads(actual.Get(SERVICE, 'JsonConfiguration'))
         assert config == {'application':['desktop'], 'encoder': [
             {'encoder':'vaapi','codec':'h265'}, {'device':'gpu','codec':'h265'}, {'codec':'h264'}]}
-        tap(340, 309)
+        tap('codec-auto')
         until(lambda: state()['codec'] == 'auto')
-        tap(711, 383)
+        tap('bitrate-settings')
         until(lambda: actual.Get(SERVICE, 'ClientTab') == 'settings')
         assert state()['bitrate_bps'] == 38000000
         client = dbus.Interface(dbus.SessionBus().get_object(SERVICE, OBJECT), 'org.openkylin.TestReceiver')
         client.ReportClientBitrate(52000000)
         until(lambda: state()['bitrate_bps'] == 52000000)
         assert not query('wivrn_bitrate', 123)['ok']
-        tap(824, 536)
-        tap(739, 168)
+        tap('page-next')
+        tap('revoke-0')
         until(lambda: state()['paired'] == [])
-        tap(634, 536)
-        tap(750, 112)
+        tap('page-prev')
+        tap('disconnect')
         until(lambda: not state()['connected'])
         assert state()['bitrate_bps'] is None
-        tap(828,42)
+        tap('close')
         assert ui.wait(timeout=4) == 0
         print('WiVRn private bus: PIN enable/cancel, stereo codec/auto, client bitrate 38 -> 52 Mb/s, revoke, disconnect, local controls hidden: PASS')
 

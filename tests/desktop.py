@@ -85,9 +85,9 @@ def run(target, broker_binary):
         ui = stack.enter_context(child(target/'xr-settings', '--wm', wm_socket, '--settings', settings, env=env))
         def state():
             return query()['result']
-        def tap(x, y):
+        def tap(target_id):
             assert ui.poll() is None
-            assert command(f'tap :background {x} {y}') == 'ok'
+            assert command(f'click :{target_id}') == 'ok'
             time.sleep(.15)
         until(lambda: json.loads(command('state'))['peers'] > baseline['peers'])
         # Wait for the first scene transaction, including the physical panel geometry.
@@ -110,70 +110,78 @@ def run(target, broker_binary):
         assert not query('preferences', {'size':'invalid'})['ok']
         assert not query('preferences', {'start':True,'id':'../app.desktop'})['ok']
         assert not query('applications', {'id':app_id,'type':'web','set':True})['ok']
-        tap(500,140)  # About, components, hardware and nested Back
-        tap(380,430)
-        tap(48,40)
-        tap(715,430)
-        tap(48,40)
-        tap(48,40)
-        tap(525,274)
-        tap(540,167)
+        # The same large frame must fit the narrow viewport and keep outer
+        # controls reachable. Aim through the WM at the actual scene nodes.
+        for view in ('narrow', 'wide'):
+            assert command(view) == 'ok'
+            tap('system-card')
+            tap('about-13')
+            tap('settings-back')
+            tap('settings-back')
+        tap('system-card')  # About, components, hardware and nested Back
+        tap('about-14')
+        tap('settings-back')
+        tap('about-13')
+        tap('settings-back')
+        tap('settings-back')
+        tap('storage-card')
+        tap('scan')
         until(lambda: 'totals' in query('storage','poll').get('result',{}))
-        tap(48,40)
-        tap(680,380)
+        tap('settings-back')
+        tap('shortcut-1')
         assert query('applications',{})['result']['items'][0]['id'] == app_id
-        tap(439,160)
-        tap(800,422)
+        tap('row-0')
+        tap('setting-startup-switch')
         until(lambda: app_id in query('preferences')['result']['startup'])
-        tap(800,422)
+        tap('setting-startup-switch')
         until(lambda: not query('preferences')['result']['startup'])
-        tap(114,468)
-        tap(458,187)
-        tap(458,415)
-        tap(440,164)
+        tap('tab-10')
+        tap('row-1')
+        tap('row-4')
+        tap('row-0')
         until(lambda: query('applications',{'type':'pdf'})['result']['items'][0]['selected'])
-        tap(114,116)
-        tap(405,378)
-        tap(756,191)
+        tap('tab-7')
+        tap('shortcut-0')
+        tap('preview-2')
         until(lambda: query('preferences')['result']['size'] == 'large')
-        tap(570,191)
+        tap('preview-1')
         until(lambda: query('preferences')['result']['size'] == 'standard')
-        tap(740,408)
+        tap('mode-1')
         until(lambda: state()['taskbar'] == 'follow')
-        tap(420,408)
+        tap('mode-0')
         until(lambda: state()['taskbar'] == 'fixed')
-        tap(114,186)
-        tap(435,110)
-        tap(480,155)
+        tap('tab-8')
+        tap('row-0')
+        tap('theme-liuxia')
         until(lambda: state()['active_theme'] == 'liuxia')
-        tap(360,462)
+        tap('save')
         until(lambda: 'aether.liuxia' in state()['saved'])
         assert query('preset','xingye')['ok']
         assert query('restore','aether.liuxia')['ok']
         assert state()['active_theme'] == 'liuxia'
-        tap(480,306)
+        tap('skin-1')
         until(lambda: state()['skin'] == 'origami_sky_bird')
-        tap(792,393)
+        tap('setting-convergence-switch')
         until(lambda: not state()['fullscreen_convergence'])
-        tap(114,468)
-        tap(445,260)
-        tap(800,135)
+        tap('tab-10')
+        tap('row-2')
+        tap('setting-snapshot_access-switch')
         until(lambda: not state()['snapshot_access'])
         assert not query('shell', 'rejected')['ok']
-        tap(114,116)
-        tap(404,455)
-        tap(567, 114)
-        tap(564, 183)
-        tap(750, 319)
+        tap('tab-7')
+        tap('shortcut-2')
+        tap('z-provider-1')
+        tap('z-model')
+        tap('z-save')
         assistant = query('zhiwei', {'op':'status'})['result']
         assert assistant['provider'] == 'openai' and assistant['model'] == 'gpt-4.1'
-        tap(350, 317)
-        tap(564, 183)
-        tap(750, 319)
+        tap('z-scope')
+        tap('z-model')
+        tap('z-save')
         active = query('zhiwei', {'op':'status'})['result']
         assert active['scope'] == 'session' and active['model'] == 'gpt-5-mini'
         assert active['default']['model'] == 'gpt-4.1'
-        tap(400, 469)
+        tap('z-check')
         until(lambda: query('zhiwei', {'op':'status'})['result']['runtime']['status'] != 'idle')
         # Route a real spatial keyboard tap through the isolated system UI.
         with child('dbus-daemon', '--session', '--nofork', '--print-address=1', env=env, stdout=subprocess.PIPE, text=True) as bus:
@@ -183,20 +191,20 @@ def run(target, broker_binary):
                        '--isolated-notifications', '--start-collapsed', env=isolated) as keyboard:
                 until(lambda: json.loads(command('state'))['peers'] >= baseline['peers'] + 2)
                 time.sleep(.4)
-                tap(438, 251)
+                tap('entry')
                 time.sleep(.35)
                 assert keyboard.poll() is None
                 assert command('tap :keyboard-panel-background 185 230') == 'ok'
                 time.sleep(.2)
-                tap(750,319)
+                tap('z-save')
                 encrypted = base / 'config/credstore.encrypted/openai.key'
                 until(encrypted.is_file)
                 assert subprocess.check_output(['systemd-creds','--user','--name=openai.key',
                                                 'decrypt',str(encrypted),'-']) == b'a'
-                tap(770,248)
-                tap(610,364)
+                tap('z-clear')
+                tap('confirm-accept')
                 until(lambda: not encrypted.exists())
-        tap(828,42)
+        tap('close')
         assert ui.wait(4) == 0
         until(lambda: json.loads(command('state'))['peers'] == baseline['peers'])
         final = json.loads(command('state'))
