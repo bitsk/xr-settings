@@ -25,7 +25,7 @@ fn choices(
                 [LEFT + i as f32 * (w + GAP), y + 56., w, 76.],
                 name,
                 &format!("change:{key}:{id}"),
-                if on { "button.primary" } else { SHEET },
+                if on { "keyboard.active" } else { SHEET },
             )
             .parent(PANEL),
         );
@@ -287,12 +287,12 @@ impl Pages {
                 }
                 for (n, (key, title, i, item)) in devices.iter().skip(page * 4).take(4).enumerate()
                 {
-                    let text = format!("{title}   {}", short(fact(&item["name"]), 34));
-                    row(
+                    panel::detail_row(
                         s,
                         n,
-                        TOP + n as f32 * 98.,
-                        &text,
+                        TOP + n as f32 * 108.,
+                        title,
+                        fact(&item["name"]),
                         if item["active"] == true {
                             "当前设备"
                         } else {
@@ -305,7 +305,7 @@ impl Pages {
                     row(
                         s,
                         4,
-                        510.,
+                        TOP + devices.len().saturating_sub(page * 4).min(4) as f32 * 108. + 16.,
                         "麦克风静音",
                         if muted { "已静音" } else { "未静音" },
                         &format!("change:mic:{}", !muted),
@@ -396,7 +396,7 @@ impl Pages {
                                 [LEFT + 276. + n as f32 * 204., top, 192., 76.],
                                 title,
                                 &format!("change:{key}:{choice}"),
-                                if selected { "button.primary" } else { SHEET },
+                                if selected { "keyboard.active" } else { SHEET },
                             )
                             .parent(PANEL),
                         );
@@ -816,7 +816,7 @@ impl Pages {
                             [LEFT + i as f32 * (HALF + GAP), 400., HALF, 84.],
                             text,
                             action,
-                            if i == 0 { "button.primary" } else { SHEET },
+                            if i == 0 { "keyboard.active" } else { SHEET },
                         )
                         .parent(PANEL),
                     );

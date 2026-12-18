@@ -123,6 +123,44 @@ pub fn arrow(s: &mut Scene, id: &str, w: f32, h: f32) {
     );
 }
 
+/// Keep device and application names on their own line without competing
+/// with the right-aligned selection state.
+pub fn detail_row(
+    s: &mut Scene,
+    index: usize,
+    y: f32,
+    title: &str,
+    detail: &str,
+    state: &str,
+    action: &str,
+) {
+    let id = format!("row-{index}");
+    s.push(Widget::button(&id, [LEFT, y, WIDTH, 92.], "", action, SHEET).parent(PANEL));
+    for (part, rect, value, style) in [
+        (
+            "title",
+            [28., 5., WIDTH - 304., 42.],
+            title,
+            "taskbar.heading",
+        ),
+        (
+            "value",
+            [WIDTH - 244., 5., 176., 42.],
+            state,
+            "taskbar.caption",
+        ),
+        (
+            "detail",
+            [28., 47., WIDTH - 96., 38.],
+            detail,
+            "taskbar.caption",
+        ),
+    ] {
+        s.push(Widget::text(&format!("{id}-{part}"), rect, value, style).parent(&id));
+    }
+    arrow(s, &id, WIDTH, 92.);
+}
+
 /// Labels and values occupy fixed columns, with one sheet and inset rules for
 /// the whole group. Only rows that navigate receive a hit target.
 pub fn facts<'a>(
@@ -141,7 +179,7 @@ pub fn facts<'a>(
         .parent(PANEL),
     );
     for (i, (name, value)) in rows.enumerate() {
-        let id = format!("row-{i}");
+        let id = format!("fact-{i}");
         let y = 8. + i as f32 * step;
         if i > 0 {
             s.push(

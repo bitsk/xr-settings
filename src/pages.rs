@@ -138,6 +138,7 @@ pub struct Pages {
     versions: Value,
     preferences: Value,
     catalog: Value,
+    handlers: Vec<Value>,
     selected: Value,
     category: usize,
     storage: Value,
@@ -303,6 +304,14 @@ impl Pages {
             }
             HOME | ABOUT | HARDWARE | STORAGE => (&mut self.info, "overview", Value::Null),
             VERSIONS => (&mut self.versions, "versions", Value::Null),
+            DEFAULTS => {
+                self.handlers.clear();
+                for (kind, _) in TYPES {
+                    self.handlers
+                        .push(request(broker, "applications", json!({"type":kind}))?);
+                }
+                return Ok(());
+            }
             LIST => (&mut self.catalog, "applications", json!({"page":page})),
             CHOOSER => (
                 &mut self.catalog,
@@ -1051,7 +1060,19 @@ impl Pages {
             }
             DEFAULTS => {
                 for (i, (_, name)) in TYPES.iter().enumerate() {
-                    row(s, i, TOP + i as f32 * 102., name, "", &format!("mime:{i}"));
+                    let entry = self.handlers.get(i).unwrap_or(&Value::Null);
+                    let count = entry["count"]
+                        .as_u64()
+                        .map_or_else(|| "暂不可用".to_owned(), |n| format!("{n} 个候选"));
+                    panel::detail_row(
+                        s,
+                        i,
+                        TOP + i as f32 * 108.,
+                        name,
+                        entry["default"].as_str().unwrap_or("未设置默认应用"),
+                        &count,
+                        &format!("mime:{i}"),
+                    );
                 }
             }
             SEARCH => {
