@@ -154,6 +154,14 @@ def run(target, broker_binary):
         until(lambda: state()['taskbar'] == 'fixed')
         def manage(section, **args):
             return query('management', {'section':section,**args})['result']
+        notices = manage('notifications')
+        if isinstance(notices.get('banners'), bool):
+            tap('tab-3')
+            tap('notifications')
+            tap('row-0')
+            until(lambda: manage('notifications')['banners'] != notices['banners'])
+            tap('row-0')
+            until(lambda: manage('notifications') == notices)
         assert not query('management',{'section':'experience','field':'zone','value':'../../etc'})['ok']
         tap('tab-8')
         tap('row-2')

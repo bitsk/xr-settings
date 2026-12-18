@@ -321,7 +321,7 @@ impl Pages {
                         TOP,
                         "免打扰",
                         if banners { "已关闭" } else { "已开启" },
-                        &format!("change:banners:{banners}"),
+                        &format!("change:banners:{}", !banners),
                     );
                 }
                 card(
