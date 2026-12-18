@@ -56,3 +56,23 @@ python3 tests/desktop.py "$CARGO_TARGET_DIR/release" ../xr-session-manager/bin/x
 
 The test needs the release builds of the WM's `cognitive_fixture` example,
 `xr-shellctl` and `xr-settings`.
+
+**显示与阅读** changes text styling, panel distance and desktop application
+animations. **首页快捷项** chooses four shortcuts as a group. **输入偏好**
+uses the running input service and Fcitx. **音频设备** lists available
+PulseAudio-compatible routes and microphone mute. **通知管理** controls
+desktop banners. Per-application permissions apply to portal clients only.
+
+**用户账户** shows the current Linux identity. **访客空间** opens a temporary
+editor with a private filesystem, bus and network namespace. The existing
+Wayland seat and its clipboard are shared. This does not lock the owner out
+or replace the logged-in user. **语言与时间** applies translation preferences
+and TZ to new desktop applications. The XR interface remains in Chinese.
+
+**系统更新** checks local signed media. Installing a system image requires
+a provisioned redundant RAUC system and a verified compatible image. The
+current single-root devices can inspect an archive without writing it.
+Layout restore, preference restore, and removal of the current user's XR
+preferences, saved themes, startup choices and assistant credentials have
+separate confirmation screens. This last operation leaves documents, other
+applications, hardware pairing and calibration intact.

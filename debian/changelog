@@ -1,3 +1,9 @@
+xr-settings (1.0.21) unstable; urgency=medium
+
+  * Add display, input, audio, app, account, update and reset controls.
+
+ -- openKylin XR SIG <xr@lists.openkylin.top>  Fri, 18 Dec 2026 10:32:12 +0800
+
 xr-settings (1.0.20) unstable; urgency=medium
 
   * Keep meter and preview artwork transparent to controller input.

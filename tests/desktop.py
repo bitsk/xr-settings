@@ -41,6 +41,8 @@ def run(target, broker_binary):
         (base / 'xr/environments').symlink_to(Path(__file__).resolve().parents[2] / 'xr-environments/environments')
         env = {**os.environ, 'XDG_RUNTIME_DIR': tmp, 'XDG_DATA_DIRS': tmp + ':/usr/share', 'XDG_DATA_HOME': str(base/'data'), 'XDG_CONFIG_HOME': str(base/'config'),
                'PATH': str(target) + os.pathsep + os.environ['PATH']}
+        env.update(XDG_CACHE_HOME=str(base/'cache'),GSETTINGS_BACKEND='memory',
+                   DBUS_SESSION_BUS_ADDRESS='unix:path='+str(base/'absent-bus'))
         entries = base/'data/applications'
         entries.mkdir(parents=True)
         app_id = 'example-settings.desktop'
@@ -150,6 +152,38 @@ def run(target, broker_binary):
         until(lambda: state()['taskbar'] == 'follow')
         tap('mode-0')
         until(lambda: state()['taskbar'] == 'fixed')
+        def manage(section, **args):
+            return query('management', {'section':section,**args})['result']
+        assert not query('management',{'section':'experience','field':'zone','value':'../../etc'})['ok']
+        tap('tab-8')
+        tap('row-2')
+        tap('font-2')
+        until(lambda:manage('experience')['font']=='large')
+        tap('distance-0')
+        until(lambda:manage('experience')['distance']=='near')
+        tap('distance-1')
+        tap('motion-1')
+        until(lambda:manage('experience')['motion']=='reduced')
+        tap('settings-back')
+        tap('row-3')
+        tap('shortcuts-2')
+        until(lambda:manage('experience')['shortcut']=='system')
+        tap('tab-7')
+        tap('shortcut-2')
+        tap('clock-1')
+        until(lambda:manage('experience')['clock']=='12h')
+        tap('row-0')
+        tap('row-2')
+        until(lambda:manage('experience')['zone']=='UTC')
+        tap('tab-11')
+        tap('row-7')
+        tap('reset-0')
+        tap('confirm-0')
+        assert manage('experience')['font']=='large'
+        tap('reset-0')
+        tap('confirm-1')
+        until(lambda:manage('experience')['shortcut']=='work')
+        assert manage('experience')['zone']=='system'
         tap('tab-8')
         tap('row-0')
         tap('theme-liuxia')

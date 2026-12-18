@@ -24,6 +24,20 @@ pub const DETAIL: usize = 18;
 pub const DEFAULTS: usize = 19;
 pub const CHOOSER: usize = 20;
 pub const SEARCH: usize = 21;
+pub const DISPLAY: usize = 22;
+pub const SHORTCUTS: usize = 23;
+pub const INPUT: usize = 24;
+pub const AUDIO: usize = 25;
+pub const NOTICES: usize = 26;
+pub const POLICY: usize = 27;
+pub const REGIONAL: usize = 28;
+pub const POWER: usize = 29;
+pub const ACCOUNT: usize = 30;
+pub const GUEST: usize = 31;
+pub const UPDATES: usize = 32;
+pub const RESET: usize = 33;
+pub const CONFIRM: usize = 34;
+pub const ZONE: usize = 35;
 pub const RAIL: [(usize, &str); 7] = [
     (HOME, "xr-settings-visor-symbolic"),
     (SPACE, "xr-settings-windows-symbolic"),
@@ -34,7 +48,7 @@ pub const RAIL: [(usize, &str); 7] = [
     (SYSTEM, "xr-settings-system-symbolic"),
 ];
 // Indexes 0 through 6 also serve the original deep links.
-pub const TITLES: [&str; 22] = [
+pub const TITLES: [&str; 36] = [
     "天象与外观",
     "手柄与输入",
     "无线网络与蓝牙",
@@ -57,6 +71,20 @@ pub const TITLES: [&str; 22] = [
     "默认应用",
     "选择应用",
     "搜索设置",
+    "显示与阅读",
+    "首页快捷项",
+    "输入偏好",
+    "音频设备",
+    "通知管理",
+    "权限与应用数据",
+    "语言与时间",
+    "电源与休眠",
+    "用户账户",
+    "访客空间",
+    "系统更新",
+    "还原与清除",
+    "确认操作",
+    "时区",
 ];
 const SEARCH_INDEX: &[(usize, &str)] = &[
     (
@@ -80,7 +108,19 @@ const SEARCH_INDEX: &[(usize, &str)] = &[
     (DEFAULTS, "浏览器 音乐 视频 图片 PDF moren liulanqi"),
     (5, "隐私 权限 yin si yinsi quanxian"),
     (6, "智能 助手 模型 zhiwei zhushou ai"),
-    (SYSTEM, "电源 节能 xitong jieneng"),
+    (SYSTEM, "系统 xitong"),
+    (DISPLAY, "字号 字体 动效 距离 zihao juli dongxiao"),
+    (SHORTCUTS, "常用 kuai jie kuaijie"),
+    (INPUT, "输入法 拼音 手势 手柄 shuru shoushi pinyin"),
+    (AUDIO, "声音 麦克风 扬声器 输入 输出 yinpin maikefeng"),
+    (NOTICES, "免打扰 通知 tongzhi miandarao"),
+    (LIST, "卸载 缓存 应用权限 huancun xiezai"),
+    (POWER, "节能 电源 休眠 xiumian dianyuan"),
+    (REGIONAL, "语言 地区 时间 日期 时区 riqi shijian yuyan"),
+    (ACCOUNT, "账户 用户 zhanghu yonghu"),
+    (GUEST, "访客 隔离 fangke"),
+    (UPDATES, "升级 签名 gengxin shengji"),
+    (RESET, "还原 重置 清除 chongzhi huanyuan"),
 ];
 const TYPES: [(&str, &str); 5] = [
     ("web", "网页链接 · HTTPS"),
@@ -101,6 +141,11 @@ pub struct Pages {
     selected: Value,
     category: usize,
     storage: Value,
+    pub experience: Value,
+    managed: Value,
+    confirm: Value,
+    operation: String,
+    pub completed: bool,
 }
 
 fn short(s: &str, width: usize) -> String {
@@ -139,7 +184,7 @@ fn pair(a: &Value, b: &Value) -> String {
         .collect::<Vec<_>>()
         .join(" ")
 }
-fn row(s: &mut Scene, i: usize, y: f32, title: &str, value: &str, action: &str) {
+pub(super) fn row(s: &mut Scene, i: usize, y: f32, title: &str, value: &str, action: &str) {
     let id = format!("row-{i}");
     s.push(Widget::button(&id, [LEFT, y, WIDTH, 82.], "", action, SHEET).parent(PANEL));
     let width = if value.is_empty() {
@@ -191,7 +236,7 @@ fn link(s: &mut Scene, i: usize, id: usize, subtitle: &str) {
     );
 }
 
-fn note(s: &mut Scene, y: f32, text: &str) {
+pub(super) fn note(s: &mut Scene, y: f32, text: &str) {
     label(
         s,
         "page-note",
@@ -200,6 +245,9 @@ fn note(s: &mut Scene, y: f32, text: &str) {
         "text.secondary",
     );
 }
+
+#[path = "management.rs"]
+mod management;
 
 impl Pages {
     pub fn group(&self, tab: usize) -> usize {
@@ -246,6 +294,13 @@ impl Pages {
     }
     pub fn load(&mut self, broker: &Path, tab: usize, page: usize) -> Result<()> {
         let (slot, cmd, val) = match tab {
+            DISPLAY | SHORTCUTS | RESET | CONFIRM => return Ok(()),
+            POWER | INPUT | AUDIO | NOTICES | POLICY | REGIONAL | ZONE | ACCOUNT | GUEST
+            | UPDATES => {
+                self.managed = Value::Null;
+                self.manage(broker, tab, None, Value::Null)?;
+                return Ok(());
+            }
             HOME | ABOUT | HARDWARE | STORAGE => (&mut self.info, "overview", Value::Null),
             VERSIONS => (&mut self.versions, "versions", Value::Null),
             LIST => (&mut self.catalog, "applications", json!({"page":page})),
@@ -270,6 +325,44 @@ impl Pages {
     ) -> Result<bool> {
         let (cmd, arg) = action.split_once(':').unwrap_or((action, ""));
         match cmd {
+            "change" => {
+                let (field, value) = arg.split_once(':').context("missing choice")?;
+                let value = match value {
+                    "true" => json!(true),
+                    "false" => json!(false),
+                    _ if matches!(field, "source" | "sink") => {
+                        self.managed[field][value.parse::<usize>()?]["id"].clone()
+                    }
+                    _ => json!(value),
+                };
+                self.manage(broker, *tab, Some(field), value)?;
+            }
+            "prepare" => {
+                self.confirm = request(
+                    broker,
+                    "management",
+                    json!({"section":"prepare","field":arg,"id":self.selected["id"]}),
+                )?;
+                self.operation = arg.to_owned();
+                self.open(tab, page, CONFIRM, false);
+            }
+            "execute" if *tab == CONFIRM => {
+                let token = self.confirm["token"].take();
+                let result = request(
+                    broker,
+                    "management",
+                    json!({"section":"confirm","value":token}),
+                )?;
+                ensure!(result["done"] == self.operation);
+                self.completed = true;
+                self.pop(tab, page);
+                if self.operation == "remove" {
+                    self.pop(tab, page);
+                    self.pop(tab, page);
+                    *page = 0;
+                }
+                self.refresh_experience(broker)?;
+            }
             "entry" if *tab == SEARCH => {}
             "clear-search" => {
                 self.query.clear();
@@ -496,15 +589,27 @@ impl Pages {
                 .parent("storage-card"),
             );
         }
-        for (i, (dest, icon, sub)) in [
-            (LAYOUT, "windows", "窗口大小与任务栏"),
-            (LIST, "apps", "应用详情与登录时启动"),
-            (6, "assistant", "模型与偏好"),
-            (4, "phone", "手机互联与远程安卓"),
-        ]
-        .into_iter()
-        .enumerate()
-        {
+        let shortcuts = match self.experience["shortcut"].as_str() {
+            Some("media") => [
+                (AUDIO, "layers", "播放与录音设备"),
+                (DEFAULTS, "apps", "媒体与网页"),
+                (DISPLAY, "windows", "字号与观看距离"),
+                (4, "phone", "手机互联与远程安卓"),
+            ],
+            Some("system") => [
+                (POWER, "drive", "节能与闲置时间"),
+                (ACCOUNT, "visor", "用户与访客"),
+                (REGIONAL, "layers", "日期与时区"),
+                (UPDATES, "apps", "检查系统版本"),
+            ],
+            _ => [
+                (LAYOUT, "windows", "窗口大小与任务栏"),
+                (LIST, "apps", "应用详情与登录时启动"),
+                (6, "assistant", "模型与偏好"),
+                (4, "phone", "手机互联与远程安卓"),
+            ],
+        };
+        for (i, (dest, icon, sub)) in shortcuts.into_iter().enumerate() {
             panel::item(
                 s,
                 &format!("shortcut-{i}"),
@@ -528,11 +633,13 @@ impl Pages {
             SPACE => {
                 link(s, 0, 0, "天象、外观与助手形象");
                 link(s, 1, LAYOUT, "窗口大小与任务栏");
+                row(s, 2, 344., "显示与阅读", "字号与距离", "go:22");
+                row(s, 3, 438., "首页快捷项", "常用入口", "go:23");
                 if let Some(level) = state["levels"]["brightness"].as_u64() {
                     label(
                         s,
                         "light",
-                        [LEFT, 354., 480., 70.],
+                        [LEFT, 546., 480., 70.],
                         &format!("屏幕亮度   {level}%"),
                         "text.primary",
                     );
@@ -547,27 +654,13 @@ impl Pages {
                             s,
                             PANEL,
                             &format!("light-{i}"),
-                            [828. + i as f32 * 204., 354., 188., 70.],
+                            [828. + i as f32 * 204., 546., 188., 70.],
                             name,
                             &format!("light:{value}"),
                             false,
                         );
                     }
                 }
-                toggle(
-                    s,
-                    442.,
-                    "实景透视",
-                    "passthrough",
-                    &state["controls"]["passthrough"],
-                );
-                toggle(
-                    s,
-                    530.,
-                    "双敲透视",
-                    "double_tap",
-                    &state["controls"]["double_tap"],
-                );
             }
             NETWORK => {
                 link(s, 0, 2, "无线连接与已配对设备");
@@ -579,17 +672,36 @@ impl Pages {
                 link(s, 2, 5, "授权与访问记录");
             }
             SYSTEM => {
-                link(s, 0, ABOUT, "系统、内核与硬件");
-                link(s, 1, STORAGE, "容量与个人文件");
-                link(s, 2, 6, "模型与助手设置");
-                toggle(
-                    s,
-                    466.,
-                    "节能模式",
-                    "power_saver",
-                    &state["controls"]["power_saver"],
-                );
+                for (i, (dest, badge, sub)) in [
+                    (ABOUT, "visor", "版本与硬件"),
+                    (STORAGE, "drive", "容量与个人文件"),
+                    (ACCOUNT, "apps", "账户与访客空间"),
+                    (POWER, "layers", "节能与闲置时间"),
+                    (REGIONAL, "phone", "语言、日期和时区"),
+                    (UPDATES, "assistant", "签名与安装状态"),
+                    (6, "assistant", "模型与助手偏好"),
+                    (RESET, "windows", "布局、偏好与数据"),
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    panel::item(
+                        s,
+                        &format!("row-{i}"),
+                        [
+                            LEFT + (i % 2) as f32 * (HALF + GAP),
+                            TOP + (i / 2) as f32 * 134.,
+                            HALF,
+                            116.,
+                        ],
+                        &format!("go:{dest}"),
+                        badge,
+                        TITLES[dest],
+                        sub,
+                    );
+                }
             }
+            DISPLAY..=ZONE => return self.management_page(s, tab, page, state),
             ABOUT => {
                 let base = pair(&info["distribution"], &info["distribution_version"]);
                 let kernel = info["kernel"].as_str().map(|v| format!("Linux {v}"));
@@ -927,6 +1039,15 @@ impl Pages {
                     206. + 84. * rows.len() as f32
                 };
                 toggle(s, y, "登录空间桌面时启动", "startup", &app["start"]);
+                panel::item(
+                    s,
+                    "app-policy",
+                    [LEFT, y + 88., WIDTH, 92.],
+                    "go:27",
+                    "layers",
+                    "权限与应用数据",
+                    "通知、设备访问与存储管理",
+                );
             }
             DEFAULTS => {
                 for (i, (_, name)) in TYPES.iter().enumerate() {

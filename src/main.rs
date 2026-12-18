@@ -4,7 +4,7 @@ mod panel;
 use panel::{LEFT, LOGICAL, SHEET, SIZE_M, WIDTH};
 mod zhiwei;
 use anyhow::{Context, Result, bail, ensure};
-use pages::{HOME, LAYOUT, Pages, SEARCH, SPACE, STORAGE, SYSTEM};
+use pages::{HOME, LAYOUT, Pages, SEARCH, SPACE, STORAGE};
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
@@ -723,8 +723,9 @@ fn scene(
     agent: &zhiwei::Zhiwei,
     pages: &Pages,
 ) -> Scene {
-    use xr_spatial_kit::controls::{DISTANCE_M, volume_slider};
-    let mut scene = Scene::new(LOGICAL, SIZE_M, [0., 1.55, -DISTANCE_M], "world_locked");
+    use xr_spatial_kit::controls::volume_slider;
+    let distance = pages.distance();
+    let mut scene = Scene::new(LOGICAL, SIZE_M, [0., 1.55, -distance], "world_locked");
     let navigation = navigation(
         tab,
         page,
@@ -737,7 +738,7 @@ fn scene(
     let nested = !navigation.path.is_empty();
     xr_spatial_kit::controls::panel(
         &mut scene,
-        Widget::horizon_panel(PANEL, LOGICAL, SIZE_M, -12., 5., DISTANCE_M),
+        Widget::horizon_panel(PANEL, LOGICAL, SIZE_M, -12., 5., distance),
         "settings",
         "background",
         navigation,
@@ -799,13 +800,6 @@ fn scene(
     let mut next = false;
     let mut y = 100.;
     let controls = &state["controls"];
-    let mut switches = |scene: &mut Scene, items: &[(&str, &str)]| {
-        for (id, name) in items {
-            if toggle(scene, y, name, id, &controls[id]) {
-                y += 94.;
-            }
-        }
-    };
     match tab {
         zhiwei::TAB => agent.render(&mut scene),
         0 => next = appearance(&mut scene, state, page),
@@ -813,15 +807,17 @@ fn scene(
         1 => {
             if page == 0 {
                 controller_page(&mut scene, state, confirm);
-                next = confirm.is_none()
-                    && ["double_tap", "passthrough"]
-                        .iter()
-                        .any(|k| controls[k].is_boolean());
-            } else {
-                switches(
-                    &mut scene,
-                    &[("double_tap", "双敲透视"), ("passthrough", "实景透视")],
+                scene.push(
+                    Widget::button(
+                        "input-preferences",
+                        [LEFT, 646., 460., 66.],
+                        "输入偏好",
+                        "go:24",
+                        SHEET,
+                    )
+                    .parent(PANEL),
                 );
+                next = false;
             }
         }
         2 => {
@@ -866,6 +862,24 @@ fn scene(
                 "手机通知同步",
                 "go:4",
                 false,
+            );
+            panel::item(
+                &mut scene,
+                "audio-devices",
+                [LEFT, 378., WIDTH, 100.],
+                "go:25",
+                "layers",
+                "音频设备",
+                "播放、录音与麦克风静音",
+            );
+            panel::item(
+                &mut scene,
+                "notifications",
+                [LEFT, 496., WIDTH, 100.],
+                "go:26",
+                "apps",
+                "通知管理",
+                "免打扰与按应用设置",
             );
         }
         4 if phone_view != "cloud" => {
@@ -1007,6 +1021,7 @@ fn scene(
             message,
         );
     }
+    pages.apply_type(&mut scene);
     scene
 }
 
@@ -1065,6 +1080,7 @@ fn main() -> Result<()> {
         request(&bt_socket, "bluetooth", value)
     });
     let mut pages = Pages::default();
+    pages.refresh_experience(&broker)?;
     let mut state = if initial_tab == HOME {
         json!({"device_capability_profile":client.welcome["device_capability_profile"]})
     } else {
@@ -1091,7 +1107,21 @@ fn main() -> Result<()> {
     }
     let mut confirmation: Option<(String, Value, std::time::Instant)> = None;
     let mut last_probe = std::time::Instant::now();
+    let mut last_input = std::time::Instant::now();
     loop {
+        let idle = pages.experience["idle"]
+            .as_str()
+            .and_then(|v| v.parse::<u64>().ok());
+        if idle.is_some_and(|m| last_input.elapsed().as_secs() >= m * 60) {
+            break;
+        }
+        if tab == pages::UPDATES && pages.installing() && last_probe.elapsed().as_secs() >= 2 {
+            last_probe = std::time::Instant::now();
+            if pages.load(&broker, tab, page).is_err() {
+                message = "无法读取安装状态";
+            }
+            dirty = true;
+        }
         if tab == zhiwei::TAB
             && agent.busy()
             && last_probe.elapsed() >= std::time::Duration::from_secs(1)
@@ -1193,8 +1223,14 @@ fn main() -> Result<()> {
         }
         let Some(packet) = client.recv(if tab == 2 {
             100
-        } else if matches!(tab, 1 | 4) || agent.busy() || (tab == STORAGE && pages.scanning()) {
+        } else if matches!(tab, 1 | 4)
+            || (tab == pages::UPDATES && pages.installing())
+            || agent.busy()
+            || (tab == STORAGE && pages.scanning())
+        {
             500
+        } else if idle.is_some() {
+            5000
         } else {
             -1
         })?
@@ -1203,6 +1239,12 @@ fn main() -> Result<()> {
         };
         ensure!(packet.fds.is_empty(), "unexpected descriptor");
         let data = &packet.message["payload"];
+        if matches!(
+            packet.message["type"].as_str(),
+            Some("InputEvent" | "ComponentCommand")
+        ) {
+            last_input = std::time::Instant::now();
+        }
         match packet.message["type"].as_str() {
             Some("ComponentCommand") if data["panel"] == "settings" => {
                 let active = navigation(
@@ -1340,6 +1382,9 @@ fn main() -> Result<()> {
                         continue;
                     }
                 };
+                if std::mem::take(&mut pages.completed) {
+                    message = "操作已完成";
+                }
                 match action.as_str() {
                     _ if handled => {}
                     "close" => break,
@@ -1482,7 +1527,10 @@ fn main() -> Result<()> {
                 {
                     message = "读取设置失败";
                 }
-                if !local && !handled && matches!(tab, 0..=5 | SPACE | LAYOUT | SYSTEM) {
+                if !local
+                    && !handled
+                    && matches!(tab, 0..=5 | SPACE | LAYOUT | pages::POWER | pages::INPUT)
+                {
                     state = request(&broker, "state", Value::Null)?;
                 }
                 if tab == 2 {
